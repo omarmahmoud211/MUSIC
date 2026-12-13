@@ -8,6 +8,9 @@ export default function Home() {
       <p className="rounded-full bg-emerald-500/15 px-4 py-2 text-emerald-300">
         This page loaded. The host works on this network.
       </p>
+      <Link to="/network-test" className="rounded-full bg-neutral-100 px-5 py-2 font-medium text-black">
+        Run the network test
+      </Link>
       <Link to="/deep-link-test" className="text-sm text-neutral-400 underline underline-offset-4">
         Open the second test page
       </Link>
