@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "db:types": "supabase gen types typescript --remote --schema public > src/lib/database.types.ts",
+    "db:check": "supabase db query --remote --yes -f supabase/checks/access_rules.sql"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

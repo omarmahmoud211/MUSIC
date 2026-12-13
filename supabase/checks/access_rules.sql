@@ -1,0 +1,374 @@
+-- Access-rule checks for the core tables (step 1.1).
+--
+-- What it does: creates fake people, releases, songs and files, then asks the
+-- database the same questions the app would ask as the admin, as two friends,
+-- as an account with no profile, and as a logged-out visitor. Each answer is
+-- compared with what the spec says that person may see or do.
+--
+-- It is safe to run on the real project: everything happens inside one
+-- transaction that is rolled back at the end, so nothing is saved.
+--
+-- Run it from the project folder:
+--   npx supabase db query --remote --yes -f supabase/checks/access_rules.sql
+-- The answer is one row: how many checks passed, and a list of any that failed.
+
+begin;
+
+-- ---------------------------------------------------------------------------
+-- Fake data. All ids start with 00000000-0000-4000- so counts can ignore real rows.
+--   people    a000-...1 admin, ...2 friend one, ...3 friend two, ...4 no profile
+--   releases  b000-...1 dropped/everyone, ...2 dropped/selected (friend one),
+--             ...3 scheduled for tomorrow/everyone, ...4 draft
+--   songs     c000-...1 on release 1, ...2 on release 2, ...3 on release 3,
+--             ...4 on release 4, ...5 hidden on release 1, ...6 deluxe (tomorrow) on release 1
+--   versions  d000-...N is the current version of song N, d000-...11 is an old mix of song 1
+-- ---------------------------------------------------------------------------
+
+insert into auth.users (id, instance_id, aud, role, email) values
+  ('00000000-0000-4000-a000-000000000001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'rlstest-admin@test.invalid'),
+  ('00000000-0000-4000-a000-000000000002', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'rlstest-one@test.invalid'),
+  ('00000000-0000-4000-a000-000000000003', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'rlstest-two@test.invalid'),
+  ('00000000-0000-4000-a000-000000000004', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'rlstest-none@test.invalid');
+
+insert into public.profiles (id, username, display_name, role) values
+  ('00000000-0000-4000-a000-000000000001', 'rlstest_admin', 'Test Admin', 'admin'),
+  ('00000000-0000-4000-a000-000000000002', 'rlstest_one', 'Friend One', 'listener'),
+  ('00000000-0000-4000-a000-000000000003', 'rlstest_two', 'Friend Two', 'listener');
+
+insert into public.releases (id, title, type, status, release_at, audience_mode) values
+  ('00000000-0000-4000-b000-000000000001', 'Dropped for everyone', 'ep', 'live', now() - interval '1 day', 'everyone'),
+  ('00000000-0000-4000-b000-000000000002', 'Dropped for friend one', 'single', 'live', now() - interval '1 day', 'selected'),
+  ('00000000-0000-4000-b000-000000000003', 'Scheduled for tomorrow', 'single', 'scheduled', now() + interval '1 day', 'everyone'),
+  ('00000000-0000-4000-b000-000000000004', 'Draft', 'single', 'draft', null, 'everyone');
+
+insert into public.release_audience (release_id, user_id) values
+  ('00000000-0000-4000-b000-000000000002', '00000000-0000-4000-a000-000000000002');
+
+insert into public.songs (id, title) values
+  ('00000000-0000-4000-c000-000000000001', 'Song 1'),
+  ('00000000-0000-4000-c000-000000000002', 'Song 2'),
+  ('00000000-0000-4000-c000-000000000003', 'Song 3'),
+  ('00000000-0000-4000-c000-000000000004', 'Song 4'),
+  ('00000000-0000-4000-c000-000000000005', 'Hidden song'),
+  ('00000000-0000-4000-c000-000000000006', 'Deluxe song');
+
+insert into public.song_versions (id, song_id, label, audio_path, duration_ms)
+select v.id::uuid, v.song_id::uuid, v.label, 'songs/' || v.song_id || '/' || v.id || '/audio.mp3', 180000
+from (values
+  ('00000000-0000-4000-d000-000000000001', '00000000-0000-4000-c000-000000000001', 'Current'),
+  ('00000000-0000-4000-d000-000000000011', '00000000-0000-4000-c000-000000000001', 'Old mix'),
+  ('00000000-0000-4000-d000-000000000002', '00000000-0000-4000-c000-000000000002', 'Current'),
+  ('00000000-0000-4000-d000-000000000003', '00000000-0000-4000-c000-000000000003', 'Current'),
+  ('00000000-0000-4000-d000-000000000004', '00000000-0000-4000-c000-000000000004', 'Current'),
+  ('00000000-0000-4000-d000-000000000005', '00000000-0000-4000-c000-000000000005', 'Current'),
+  ('00000000-0000-4000-d000-000000000006', '00000000-0000-4000-c000-000000000006', 'Current')
+) as v (id, song_id, label);
+
+update public.songs
+set current_version_id = replace(id::text, '-c000-', '-d000-')::uuid
+where id::text like '00000000-0000-4000-c000-%';
+
+insert into public.release_tracks (release_id, song_id, position, edition, available_at, is_hidden) values
+  ('00000000-0000-4000-b000-000000000001', '00000000-0000-4000-c000-000000000001', 1, 'standard', null, false),
+  ('00000000-0000-4000-b000-000000000001', '00000000-0000-4000-c000-000000000005', 2, 'standard', null, true),
+  ('00000000-0000-4000-b000-000000000001', '00000000-0000-4000-c000-000000000006', 3, 'deluxe', now() + interval '1 day', false),
+  ('00000000-0000-4000-b000-000000000002', '00000000-0000-4000-c000-000000000002', 1, 'standard', null, false),
+  ('00000000-0000-4000-b000-000000000003', '00000000-0000-4000-c000-000000000003', 1, 'standard', null, false),
+  ('00000000-0000-4000-b000-000000000004', '00000000-0000-4000-c000-000000000004', 1, 'standard', null, false);
+
+insert into public.credits (release_id, song_id, role, name) values
+  ('00000000-0000-4000-b000-000000000001', null, 'Producer', 'Test'),
+  ('00000000-0000-4000-b000-000000000002', null, 'Producer', 'Test'),
+  ('00000000-0000-4000-b000-000000000003', null, 'Producer', 'Test'),
+  (null, '00000000-0000-4000-c000-000000000001', 'Writer', 'Test'),
+  (null, '00000000-0000-4000-c000-000000000003', 'Writer', 'Test');
+
+-- Fifteen fake files. Only the names matter here.
+insert into storage.objects (bucket_id, name) values
+  ('media', 'releases/00000000-0000-4000-b000-000000000001/cover.jpg'),
+  ('media', 'releases/00000000-0000-4000-b000-000000000002/cover.jpg'),
+  ('media', 'releases/00000000-0000-4000-b000-000000000002/cover_blur.jpg'),
+  ('media', 'releases/00000000-0000-4000-b000-000000000003/cover.jpg'),
+  ('media', 'releases/00000000-0000-4000-b000-000000000003/cover_blur.jpg'),
+  ('media', 'releases/00000000-0000-4000-b000-000000000004/cover_blur.jpg'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000001/00000000-0000-4000-d000-000000000001/audio.mp3'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000001/00000000-0000-4000-d000-000000000011/audio.mp3'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000001/00000000-0000-4000-d000-000000000002/audio.mp3'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000001/loop.mp4'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000002/00000000-0000-4000-d000-000000000002/audio.mp3'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000003/00000000-0000-4000-d000-000000000003/audio.mp3'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000005/00000000-0000-4000-d000-000000000005/audio.mp3'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000006/00000000-0000-4000-d000-000000000006/audio.mp3'),
+  ('media', 'extras/00000000-0000-4000-e000-000000000001/demo.mp3');
+
+-- ---------------------------------------------------------------------------
+-- The checker: run one query as one person and note the answer.
+-- p_uid empty means a logged-out visitor.
+-- ---------------------------------------------------------------------------
+
+create temp table check_results (
+  ord serial,
+  name text,
+  expected text,
+  actual text
+) on commit drop;
+
+create function pg_temp.check_as(p_name text, p_uid uuid, p_query text, p_expected text)
+returns void
+language plpgsql
+as $f$
+declare
+  actual text;
+begin
+  begin
+    if p_uid is null then
+      perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+      set local role anon;
+    else
+      perform set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated')::text, true);
+      set local role authenticated;
+    end if;
+    execute p_query into actual;
+    set local role postgres;
+  exception when others then
+    actual := 'ERROR ' || sqlstate;
+  end;
+  set local role postgres;
+  perform set_config('request.jwt.claims', '', true);
+  insert into check_results (name, expected, actual)
+  values (p_name, p_expected, coalesce(actual, 'NULL'));
+end;
+$f$;
+
+-- Short names for the questions asked again and again.
+create temp table q (name text primary key, sql text) on commit drop;
+insert into q values
+  ('releases', $$select count(*) from public.releases where id::text like '00000000-0000-4000-b000-%'$$),
+  ('songs', $$select count(*) from public.songs where id::text like '00000000-0000-4000-c000-%'$$),
+  ('versions', $$select count(*) from public.song_versions where id::text like '00000000-0000-4000-d000-%'$$),
+  ('tracks', $$select count(*) from public.release_tracks where release_id::text like '00000000-0000-4000-b000-%'$$),
+  ('credits', $$select count(*) from public.credits where coalesce(release_id, song_id)::text like '00000000-0000-4000-%'$$),
+  ('audience', $$select count(*) from public.release_audience where release_id::text like '00000000-0000-4000-b000-%'$$),
+  ('invites', $$select count(*) from public.invites where label like 'rlstest%'$$),
+  ('profiles', $$select count(*) from public.profiles where username like 'rlstest%'$$),
+  ('settings', $$select count(*) from public.settings$$),
+  ('files', $$select count(*) from storage.objects where bucket_id = 'media' and name like '%/00000000-0000-4000-%'$$);
+
+create function pg_temp.count_as(p_who text, p_uid uuid, p_what text, p_expected text)
+returns void
+language sql
+as $f$
+  select pg_temp.check_as(p_who || ' sees ' || p_expected || ' ' || p_what, p_uid, (select sql from q where name = p_what), p_expected);
+$f$;
+
+create function pg_temp.file_as(p_who text, p_uid uuid, p_file text, p_expected text)
+returns void
+language sql
+as $f$
+  select pg_temp.check_as(
+    p_who || case p_expected when '1' then ' can read ' else ' cannot read ' end || p_file,
+    p_uid,
+    format('select count(*) from storage.objects where bucket_id = %L and name = %L', 'media', p_file),
+    p_expected
+  );
+$f$;
+
+-- ---------------------------------------------------------------------------
+-- 1. Starting state
+-- ---------------------------------------------------------------------------
+
+-- The admin sees everything.
+select pg_temp.count_as('admin', '00000000-0000-4000-a000-000000000001', w, e)
+from (values ('releases', '4'), ('songs', '6'), ('versions', '7'), ('tracks', '6'), ('credits', '5'),
+             ('audience', '1'), ('profiles', '3'), ('settings', '1'), ('files', '15')) as t (w, e);
+
+-- Friend one is in the audience of both dropped releases.
+select pg_temp.count_as('friend one', '00000000-0000-4000-a000-000000000002', w, e)
+from (values ('releases', '2'), ('songs', '2'), ('versions', '2'), ('tracks', '2'), ('credits', '3'),
+             ('audience', '0'), ('invites', '0'), ('profiles', '3'), ('settings', '1'), ('files', '7')) as t (w, e);
+
+-- Friend two is only in the audience of the "everyone" releases.
+select pg_temp.count_as('friend two', '00000000-0000-4000-a000-000000000003', w, e)
+from (values ('releases', '1'), ('songs', '1'), ('versions', '1'), ('tracks', '1'), ('credits', '2'),
+             ('audience', '0'), ('invites', '0'), ('profiles', '3'), ('settings', '1'), ('files', '4')) as t (w, e);
+
+-- A logged-in account without a profile is not a member and sees nothing.
+select pg_temp.count_as('account without profile', '00000000-0000-4000-a000-000000000004', w, e)
+from (values ('releases', '0'), ('songs', '0'), ('versions', '0'), ('tracks', '0'), ('credits', '0'),
+             ('audience', '0'), ('invites', '0'), ('profiles', '0'), ('settings', '0'), ('files', '0')) as t (w, e);
+
+-- A logged-out visitor is refused outright on every table, and sees no files.
+select pg_temp.check_as('visitor is refused on ' || w, null, (select sql from q where name = w), 'ERROR 42501')
+from (values ('releases'), ('songs'), ('versions'), ('tracks'), ('credits'), ('audience'), ('invites'), ('profiles'), ('settings')) as t (w);
+select pg_temp.count_as('visitor', null, 'files', '0');
+select pg_temp.check_as('visitor cannot run a helper function', null, 'select private.is_admin()', 'ERROR 42501');
+
+-- File by file, for friend one.
+select pg_temp.file_as('friend one', '00000000-0000-4000-a000-000000000002', f, e)
+from (values
+  ('releases/00000000-0000-4000-b000-000000000001/cover.jpg', '1'),
+  ('releases/00000000-0000-4000-b000-000000000002/cover.jpg', '1'),
+  ('releases/00000000-0000-4000-b000-000000000003/cover_blur.jpg', '1'),
+  ('releases/00000000-0000-4000-b000-000000000003/cover.jpg', '0'),
+  ('releases/00000000-0000-4000-b000-000000000004/cover_blur.jpg', '0'),
+  ('songs/00000000-0000-4000-c000-000000000001/00000000-0000-4000-d000-000000000001/audio.mp3', '1'),
+  ('songs/00000000-0000-4000-c000-000000000001/00000000-0000-4000-d000-000000000011/audio.mp3', '0'),
+  ('songs/00000000-0000-4000-c000-000000000001/00000000-0000-4000-d000-000000000002/audio.mp3', '0'),
+  ('songs/00000000-0000-4000-c000-000000000001/loop.mp4', '1'),
+  ('songs/00000000-0000-4000-c000-000000000003/00000000-0000-4000-d000-000000000003/audio.mp3', '0'),
+  ('songs/00000000-0000-4000-c000-000000000005/00000000-0000-4000-d000-000000000005/audio.mp3', '0'),
+  ('songs/00000000-0000-4000-c000-000000000006/00000000-0000-4000-d000-000000000006/audio.mp3', '0'),
+  ('extras/00000000-0000-4000-e000-000000000001/demo.mp3', '0')
+) as t (f, e);
+
+-- Friend two is outside the audience of release 2: not even its blurred cover.
+select pg_temp.file_as('friend two', '00000000-0000-4000-a000-000000000003', f, e)
+from (values
+  ('releases/00000000-0000-4000-b000-000000000002/cover_blur.jpg', '0'),
+  ('releases/00000000-0000-4000-b000-000000000002/cover.jpg', '0'),
+  ('songs/00000000-0000-4000-c000-000000000002/00000000-0000-4000-d000-000000000002/audio.mp3', '0')
+) as t (f, e);
+
+-- ---------------------------------------------------------------------------
+-- 2. What a friend may change
+-- ---------------------------------------------------------------------------
+
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000002', s, e)
+from (values
+  ('friend changes their own display name and avatar',
+   $$with x as (update public.profiles set display_name = 'New Name', avatar_emoji = '🎸', avatar_color = '#00ff00'
+               where id = '00000000-0000-4000-a000-000000000002' returning 1) select count(*) from x$$, '1'),
+  ('friend cannot make themselves admin',
+   $$with x as (update public.profiles set role = 'admin' where id = '00000000-0000-4000-a000-000000000002' returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('friend cannot change their username',
+   $$with x as (update public.profiles set username = 'rlstest_other' where id = '00000000-0000-4000-a000-000000000002' returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('friend cannot change another profile',
+   $$with x as (update public.profiles set display_name = 'Hacked' where id = '00000000-0000-4000-a000-000000000003' returning 1) select count(*) from x$$, '0'),
+  ('friend cannot add a profile',
+   $$with x as (insert into public.profiles (id, username, display_name) values ('00000000-0000-4000-a000-000000000004', 'rlstest_none', 'None') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('friend cannot delete a profile',
+   $$with x as (delete from public.profiles where id = '00000000-0000-4000-a000-000000000002' returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('friend cannot add a release',
+   $$with x as (insert into public.releases (title) values ('Nope') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('friend cannot change a release',
+   $$with x as (update public.releases set title = 'Hacked' where id::text like '00000000-0000-4000-b000-%' returning 1) select count(*) from x$$, '0'),
+  ('friend cannot delete a song',
+   $$with x as (delete from public.songs where id::text like '00000000-0000-4000-c000-%' returning 1) select count(*) from x$$, '0'),
+  ('friend cannot change lyrics',
+   $$with x as (update public.song_versions set lyrics_plain = 'x' where id::text like '00000000-0000-4000-d000-%' returning 1) select count(*) from x$$, '0'),
+  ('friend cannot add themselves to an audience',
+   $$with x as (insert into public.release_audience values ('00000000-0000-4000-b000-000000000004', '00000000-0000-4000-a000-000000000002') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('friend cannot change the listen rules',
+   $$with x as (update public.settings set play_seconds = 1 where id = 1 returning 1) select count(*) from x$$, '0'),
+  ('friend cannot create an invite',
+   $$with x as (insert into public.invites (label, expires_at) values ('rlstest', now() + interval '1 day') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('friend cannot upload a file',
+   $$with x as (insert into storage.objects (bucket_id, name) values ('media', 'releases/00000000-0000-4000-b000-000000000001/x.jpg') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  -- Storage itself refuses every direct delete (files must be deleted through
+  -- the Storage API, where the admin-only delete rule applies).
+  ('friend cannot delete a file',
+   $$with x as (delete from storage.objects where bucket_id = 'media' and name like '%/00000000-0000-4000-%' returning 1) select count(*) from x$$, 'ERROR 42501')
+) as t (n, s, e);
+
+-- ---------------------------------------------------------------------------
+-- 3. What the admin may change
+-- ---------------------------------------------------------------------------
+
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('admin creates an invite and gets a 32-character code',
+   $$with x as (insert into public.invites (label, expires_at) values ('rlstest invite', now() + interval '7 days') returning code) select char_length(code) from x$$, '32'),
+  ('admin cannot choose the invite code',
+   $$with x as (insert into public.invites (label, expires_at, code) values ('rlstest weak', now() + interval '7 days', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('admin cannot mark an invite as used from the app',
+   $$with x as (update public.invites set redeemed_at = now() where label = 'rlstest invite' returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('admin sees the invite',
+   $$select count(*) from public.invites where label like 'rlstest%'$$, '1'),
+  ('admin changes the listen rules',
+   $$with x as (update public.settings set play_seconds = 31 where id = 1 returning 1) select count(*) from x$$, '1'),
+  ('admin cannot change a role from the app',
+   $$with x as (update public.profiles set role = 'admin' where id = '00000000-0000-4000-a000-000000000002' returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('admin changes a friend display name',
+   $$with x as (update public.profiles set display_name = 'Renamed' where id = '00000000-0000-4000-a000-000000000003' returning 1) select count(*) from x$$, '1'),
+  ('admin adds a draft release',
+   $$with x as (insert into public.releases (id, title) values ('00000000-0000-4000-b000-000000000009', 'New draft') returning 1) select count(*) from x$$, '1'),
+  ('a release cannot be published without a drop time',
+   $$with x as (update public.releases set status = 'scheduled' where id = '00000000-0000-4000-b000-000000000009' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('a song cannot point at another song''s version',
+   $$with x as (update public.songs set current_version_id = '00000000-0000-4000-d000-000000000002' where id = '00000000-0000-4000-c000-000000000001' returning 1) select count(*) from x$$, 'ERROR 23503'),
+  ('a version cannot keep its audio in another folder',
+   $$with x as (insert into public.song_versions (song_id, audio_path, duration_ms) values ('00000000-0000-4000-c000-000000000001', 'songs/elsewhere/audio.mp3', 1000) returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('admin uploads a file',
+   $$with x as (insert into storage.objects (bucket_id, name) values ('media', 'releases/00000000-0000-4000-b000-000000000009/cover.jpg') returning 1) select count(*) from x$$, '1'),
+  ('admin deletes the draft release',
+   $$with x as (delete from public.releases where id = '00000000-0000-4000-b000-000000000009' returning 1) select count(*) from x$$, '1')
+) as t (n, s, e);
+
+-- ---------------------------------------------------------------------------
+-- 4. Changes over time (made as the database owner, then seen by friend two)
+-- ---------------------------------------------------------------------------
+
+-- Release 1 starts showing older versions.
+update public.releases set show_versions = true where id = '00000000-0000-4000-b000-000000000001';
+select pg_temp.count_as('after "show older versions": friend two', '00000000-0000-4000-a000-000000000003', 'versions', '2');
+select pg_temp.file_as('after "show older versions": friend two', '00000000-0000-4000-a000-000000000003',
+  'songs/00000000-0000-4000-c000-000000000001/00000000-0000-4000-d000-000000000011/audio.mp3', '1');
+
+-- The deluxe track's own drop time passes.
+update public.release_tracks set available_at = now() - interval '1 minute'
+where song_id = '00000000-0000-4000-c000-000000000006';
+select pg_temp.count_as('after the deluxe drop: friend two', '00000000-0000-4000-a000-000000000003', 'songs', '2');
+
+-- The hidden track stops being hidden.
+update public.release_tracks set is_hidden = false where song_id = '00000000-0000-4000-c000-000000000005';
+select pg_temp.count_as('after un-hiding: friend two', '00000000-0000-4000-a000-000000000003', 'songs', '3');
+
+-- The scheduled release reaches its drop time. Its status is not touched.
+update public.releases set release_at = now() - interval '1 minute' where id = '00000000-0000-4000-b000-000000000003';
+select pg_temp.count_as('after the scheduled drop: friend two', '00000000-0000-4000-a000-000000000003', w, e)
+from (values ('releases', '2'), ('songs', '4'), ('credits', '4')) as t (w, e);
+select pg_temp.file_as('after the scheduled drop: friend two', '00000000-0000-4000-a000-000000000003',
+  'songs/00000000-0000-4000-c000-000000000003/00000000-0000-4000-d000-000000000003/audio.mp3', '1');
+
+-- A release marked live but with a drop time in the future stays locked.
+update public.releases set release_at = now() + interval '1 day' where id = '00000000-0000-4000-b000-000000000001';
+select pg_temp.count_as('live status but future drop time: friend two', '00000000-0000-4000-a000-000000000003', w, e)
+from (values ('releases', '1'), ('songs', '1')) as t (w, e);
+select pg_temp.file_as('live status but future drop time: friend two', '00000000-0000-4000-a000-000000000003',
+  'songs/00000000-0000-4000-c000-000000000001/00000000-0000-4000-d000-000000000001/audio.mp3', '0');
+
+-- Un-publishing hides a release again, blurred cover included.
+update public.releases set status = 'draft' where id = '00000000-0000-4000-b000-000000000003';
+select pg_temp.count_as('after un-publishing: friend two', '00000000-0000-4000-a000-000000000003', w, e)
+from (values ('releases', '0'), ('songs', '0'), ('versions', '0'), ('tracks', '0'), ('credits', '0'), ('files', '0')) as t (w, e);
+
+-- Deleting a song's current version empties the pointer and keeps the song.
+delete from public.song_versions where id = '00000000-0000-4000-d000-000000000002';
+insert into check_results (name, expected, actual)
+select 'deleting the current version keeps the song', 'true',
+  (select (current_version_id is null)::text from public.songs where id = '00000000-0000-4000-c000-000000000002');
+
+-- Removing a friend's profile removes their access.
+delete from public.profiles where id = '00000000-0000-4000-a000-000000000003';
+select pg_temp.count_as('after removal: friend two', '00000000-0000-4000-a000-000000000003', 'profiles', '0');
+
+-- The stored emoji survived the trip into the database.
+insert into check_results (name, expected, actual)
+select 'default reaction emoji are stored correctly', '128293,128557,129327,10084,128514,128128',
+  (select string_agg(ascii(e)::text, ',' order by ord) from public.settings, unnest(reaction_emoji) with ordinality as u (e, ord));
+
+-- ---------------------------------------------------------------------------
+-- Result
+-- ---------------------------------------------------------------------------
+
+select
+  count(*) filter (where expected = actual) as passed,
+  count(*) as total,
+  coalesce(
+    jsonb_agg(jsonb_build_object('check', name, 'expected', expected, 'got', actual) order by ord)
+      filter (where expected is distinct from actual),
+    '[]'::jsonb
+  ) as failed
+from check_results;
+
+rollback;

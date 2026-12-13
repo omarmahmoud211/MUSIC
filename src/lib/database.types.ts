@@ -1,0 +1,558 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "17.1"
+  }
+  public: {
+    Tables: {
+      credits: {
+        Row: {
+          id: string
+          name: string
+          position: number
+          release_id: string | null
+          role: string
+          song_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          name: string
+          position?: number
+          release_id?: string | null
+          role: string
+          song_id?: string | null
+        }
+        Update: {
+          id?: string
+          name?: string
+          position?: number
+          release_id?: string | null
+          role?: string
+          song_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "credits_release_id_fkey"
+            columns: ["release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "credits_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      invites: {
+        Row: {
+          code: string
+          expires_at: string
+          id: string
+          kind: Database["public"]["Enums"]["invite_kind"]
+          label: string
+          redeemed_at: string | null
+          redeemed_by: string | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          code?: string
+          expires_at: string
+          id?: string
+          kind?: Database["public"]["Enums"]["invite_kind"]
+          label?: string
+          redeemed_at?: string | null
+          redeemed_by?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          code?: string
+          expires_at?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["invite_kind"]
+          label?: string
+          redeemed_at?: string | null
+          redeemed_by?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invites_redeemed_by_fkey"
+            columns: ["redeemed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invites_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          avatar_color: string
+          avatar_emoji: string
+          created_at: string
+          display_name: string
+          id: string
+          role: Database["public"]["Enums"]["user_role"]
+          username: string
+        }
+        ComputedFields: never
+        Insert: {
+          avatar_color?: string
+          avatar_emoji?: string
+          created_at?: string
+          display_name: string
+          id: string
+          role?: Database["public"]["Enums"]["user_role"]
+          username: string
+        }
+        Update: {
+          avatar_color?: string
+          avatar_emoji?: string
+          created_at?: string
+          display_name?: string
+          id?: string
+          role?: Database["public"]["Enums"]["user_role"]
+          username?: string
+        }
+        Relationships: []
+      }
+      release_audience: {
+        Row: {
+          release_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          release_id: string
+          user_id: string
+        }
+        Update: {
+          release_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "release_audience_release_id_fkey"
+            columns: ["release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "release_audience_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      release_tracks: {
+        Row: {
+          available_at: string | null
+          edition: Database["public"]["Enums"]["track_edition"]
+          is_hidden: boolean
+          position: number
+          release_id: string
+          song_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          available_at?: string | null
+          edition?: Database["public"]["Enums"]["track_edition"]
+          is_hidden?: boolean
+          position: number
+          release_id: string
+          song_id: string
+        }
+        Update: {
+          available_at?: string | null
+          edition?: Database["public"]["Enums"]["track_edition"]
+          is_hidden?: boolean
+          position?: number
+          release_id?: string
+          song_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "release_tracks_release_id_fkey"
+            columns: ["release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "release_tracks_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      releases: {
+        Row: {
+          allow_lyric_cards: boolean
+          audience_mode: Database["public"]["Enums"]["audience_mode"]
+          cover_blur_path: string | null
+          cover_path: string | null
+          created_at: string
+          id: string
+          intro_video_path: string | null
+          note_audio_path: string | null
+          note_text: string | null
+          palette: Json | null
+          release_at: string | null
+          show_titles_before_drop: boolean
+          show_versions: boolean
+          shuffle_lock: boolean | null
+          shuffle_lock_mode: Database["public"]["Enums"]["shuffle_lock_mode"]
+          status: Database["public"]["Enums"]["release_status"]
+          teaser_text: string | null
+          theme: Json | null
+          title: string
+          type: Database["public"]["Enums"]["release_type"]
+        }
+        ComputedFields: never
+        Insert: {
+          allow_lyric_cards?: boolean
+          audience_mode?: Database["public"]["Enums"]["audience_mode"]
+          cover_blur_path?: string | null
+          cover_path?: string | null
+          created_at?: string
+          id?: string
+          intro_video_path?: string | null
+          note_audio_path?: string | null
+          note_text?: string | null
+          palette?: Json | null
+          release_at?: string | null
+          show_titles_before_drop?: boolean
+          show_versions?: boolean
+          shuffle_lock?: boolean | null
+          shuffle_lock_mode?: Database["public"]["Enums"]["shuffle_lock_mode"]
+          status?: Database["public"]["Enums"]["release_status"]
+          teaser_text?: string | null
+          theme?: Json | null
+          title?: string
+          type?: Database["public"]["Enums"]["release_type"]
+        }
+        Update: {
+          allow_lyric_cards?: boolean
+          audience_mode?: Database["public"]["Enums"]["audience_mode"]
+          cover_blur_path?: string | null
+          cover_path?: string | null
+          created_at?: string
+          id?: string
+          intro_video_path?: string | null
+          note_audio_path?: string | null
+          note_text?: string | null
+          palette?: Json | null
+          release_at?: string | null
+          show_titles_before_drop?: boolean
+          show_versions?: boolean
+          shuffle_lock?: boolean | null
+          shuffle_lock_mode?: Database["public"]["Enums"]["shuffle_lock_mode"]
+          status?: Database["public"]["Enums"]["release_status"]
+          teaser_text?: string | null
+          theme?: Json | null
+          title?: string
+          type?: Database["public"]["Enums"]["release_type"]
+        }
+        Relationships: []
+      }
+      settings: {
+        Row: {
+          daily_full_listen_cap: number
+          day_one_hours: number
+          default_shuffle_lock: boolean
+          full_listen_percent: number
+          id: number
+          play_seconds: number
+          reaction_emoji: string[]
+          reactions_per_song: number
+        }
+        ComputedFields: never
+        Insert: {
+          daily_full_listen_cap?: number
+          day_one_hours?: number
+          default_shuffle_lock?: boolean
+          full_listen_percent?: number
+          id?: number
+          play_seconds?: number
+          reaction_emoji?: string[]
+          reactions_per_song?: number
+        }
+        Update: {
+          daily_full_listen_cap?: number
+          day_one_hours?: number
+          default_shuffle_lock?: boolean
+          full_listen_percent?: number
+          id?: number
+          play_seconds?: number
+          reaction_emoji?: string[]
+          reactions_per_song?: number
+        }
+        Relationships: []
+      }
+      song_versions: {
+        Row: {
+          analysis_path: string | null
+          audio_path: string
+          created_at: string
+          duration_ms: number
+          id: string
+          label: string
+          lyrics: Json | null
+          lyrics_plain: string | null
+          song_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          analysis_path?: string | null
+          audio_path: string
+          created_at?: string
+          duration_ms: number
+          id?: string
+          label?: string
+          lyrics?: Json | null
+          lyrics_plain?: string | null
+          song_id: string
+        }
+        Update: {
+          analysis_path?: string | null
+          audio_path?: string
+          created_at?: string
+          duration_ms?: number
+          id?: string
+          label?: string
+          lyrics?: Json | null
+          lyrics_plain?: string | null
+          song_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "song_versions_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      songs: {
+        Row: {
+          created_at: string
+          current_version_id: string | null
+          features: string[]
+          id: string
+          loop_video_path: string | null
+          theme: Json | null
+          title: string
+          visualizer_style: Database["public"]["Enums"]["visualizer_style"]
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          current_version_id?: string | null
+          features?: string[]
+          id?: string
+          loop_video_path?: string | null
+          theme?: Json | null
+          title?: string
+          visualizer_style?: Database["public"]["Enums"]["visualizer_style"]
+        }
+        Update: {
+          created_at?: string
+          current_version_id?: string | null
+          features?: string[]
+          id?: string
+          loop_video_path?: string | null
+          theme?: Json | null
+          title?: string
+          visualizer_style?: Database["public"]["Enums"]["visualizer_style"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "songs_current_version_fkey"
+            columns: ["id", "current_version_id"]
+            isOneToOne: false
+            referencedRelation: "song_versions"
+            referencedColumns: ["song_id", "id"]
+          },
+        ]
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      net_check: { Args: Record<PropertyKey, never>; Returns: string }
+    }
+    Enums: {
+      audience_mode: "everyone" | "selected"
+      invite_kind: "invite" | "reset"
+      release_status: "draft" | "scheduled" | "live"
+      release_type: "single" | "ep" | "album"
+      shuffle_lock_mode: "all_tracks" | "in_order"
+      track_edition: "standard" | "deluxe"
+      user_role: "admin" | "listener"
+      visualizer_style: "auto" | "glow" | "bars" | "particles"
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  public: {
+    Enums: {
+      audience_mode: ["everyone", "selected"],
+      invite_kind: ["invite", "reset"],
+      release_status: ["draft", "scheduled", "live"],
+      release_type: ["single", "ep", "album"],
+      shuffle_lock_mode: ["all_tracks", "in_order"],
+      track_edition: ["standard", "deluxe"],
+      user_role: ["admin", "listener"],
+      visualizer_style: ["auto", "glow", "bars", "particles"],
+    },
+  },
+} as const
