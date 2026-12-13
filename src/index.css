@@ -10,3 +10,9 @@ body {
   background-color: #0a0a0a;
   color: #fafafa;
 }
+
+/* Password boxes have their own Show / Hide button, so hide the extra eye
+   icon that Edge adds on Windows. */
+input::-ms-reveal {
+  display: none;
+}

@@ -1,19 +1,52 @@
 import { Link } from 'react-router'
+import { useAuth } from '../auth/AuthContext.ts'
 
-// Step 0.1 placeholder. Its only job is to prove the host opens on everyone's network.
+// Placeholder until step 1.6 builds the real Home. It shows who is logged in
+// and lets them log out.
 export default function Home() {
+  const { state, signOut } = useAuth()
+  if (state.status !== 'signed-in') return null
+  const { profile } = state
+
   return (
-    <main className="flex min-h-full flex-col items-center justify-center gap-6 p-6 text-center">
+    <main className="mx-auto flex min-h-full max-w-sm flex-col items-center justify-center gap-6 p-6 text-center">
       <h1 className="text-5xl font-bold tracking-[0.3em]">MUSIC</h1>
+
+      <div className="flex flex-col items-center gap-2">
+        <span
+          className="flex h-20 w-20 items-center justify-center rounded-full text-4xl"
+          style={{ backgroundColor: profile.avatar_color }}
+          aria-hidden="true"
+        >
+          {profile.avatar_emoji}
+        </span>
+        <p className="text-xl font-semibold" dir="auto">
+          {profile.display_name}
+        </p>
+        <p className="text-neutral-400">
+          @{profile.username}
+          {profile.role === 'admin' && (
+            <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-sm text-emerald-300">admin</span>
+          )}
+        </p>
+      </div>
+
       <p className="rounded-full bg-emerald-500/15 px-4 py-2 text-emerald-300">
-        This page loaded. The host works on this network.
+        You are in. Releases will show up here soon.
       </p>
-      <Link to="/network-test" className="rounded-full bg-neutral-100 px-5 py-2 font-medium text-black">
-        Run the network test
-      </Link>
-      <Link to="/deep-link-test" className="text-sm text-neutral-400 underline underline-offset-4">
-        Open the second test page
-      </Link>
+
+      <div className="flex flex-col items-center gap-3 text-sm">
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          className="rounded-full bg-neutral-100 px-5 py-2 font-medium text-black"
+        >
+          Log out
+        </button>
+        <Link to="/network-test" className="text-neutral-400 underline underline-offset-4">
+          Connection test
+        </Link>
+      </div>
     </main>
   )
 }
