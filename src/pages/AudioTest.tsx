@@ -162,7 +162,7 @@ export default function AudioTest() {
     const mode = openedAs()
     const timer = setTimeout(() => {
       if (cancelled) return
-      addLog(`--- page opened as ${mode} ---`)
+      addLog(`--- page opened as ${mode} (test page v2) ---`)
       if (!client) {
         addLog('Supabase settings are missing in this build')
         setReady('error')
@@ -225,9 +225,25 @@ export default function AudioTest() {
         addLog(`still playing while hidden: ${name()} at ${clock(audio.currentTime)}`)
       }
     }
+    // What the phone believes about the track length, and how far it may seek.
+    const facts = () => {
+      const seekableEnd = audio.seekable.length ? audio.seekable.end(audio.seekable.length - 1) : 0
+      const bufferedEnd = audio.buffered.length ? audio.buffered.end(audio.buffered.length - 1) : 0
+      return `length ${clock(audio.duration)} (${audio.duration}), can seek to ${clock(seekableEnd)}, loaded to ${clock(bufferedEnd)}`
+    }
     const onMeta = () => {
       setDuration(audio.duration)
       updatePosition()
+      addLog(`track info: ${facts()}`)
+    }
+    const onDuration = () => {
+      setDuration(audio.duration)
+      addLog(`length changed: ${facts()}`)
+    }
+    const onSeeking = () => addLog(`seeking to ${clock(audio.currentTime)} (${audio.currentTime.toFixed(1)})`)
+    const onSeeked = () => {
+      updatePosition()
+      addLog(`seek landed at ${clock(audio.currentTime)} (${audio.currentTime.toFixed(1)}); ${facts()}`)
     }
     const onError = () => addLog(`AUDIO ERROR code ${audio.error?.code ?? '?'} ${audio.error?.message ?? ''}`)
     const onStalled = () => addLog('network stalled while loading audio')
@@ -238,7 +254,9 @@ export default function AudioTest() {
     audio.addEventListener('ended', onEnded)
     audio.addEventListener('timeupdate', onTime)
     audio.addEventListener('loadedmetadata', onMeta)
-    audio.addEventListener('seeked', updatePosition)
+    audio.addEventListener('durationchange', onDuration)
+    audio.addEventListener('seeking', onSeeking)
+    audio.addEventListener('seeked', onSeeked)
     audio.addEventListener('error', onError)
     audio.addEventListener('stalled', onStalled)
     audio.addEventListener('waiting', onWaiting)
@@ -248,7 +266,9 @@ export default function AudioTest() {
       audio.removeEventListener('ended', onEnded)
       audio.removeEventListener('timeupdate', onTime)
       audio.removeEventListener('loadedmetadata', onMeta)
-      audio.removeEventListener('seeked', updatePosition)
+      audio.removeEventListener('durationchange', onDuration)
+      audio.removeEventListener('seeking', onSeeking)
+      audio.removeEventListener('seeked', onSeeked)
       audio.removeEventListener('error', onError)
       audio.removeEventListener('stalled', onStalled)
       audio.removeEventListener('waiting', onWaiting)
@@ -335,8 +355,9 @@ export default function AudioTest() {
   const jumpNearEnd = () => {
     const audio = audioRef.current
     if (!audio || !Number.isFinite(audio.duration)) return
-    audio.currentTime = Math.max(audio.duration - 15, 0)
-    addLog('jumped to the last 15 seconds')
+    const target = Math.max(audio.duration - 15, 0)
+    addLog(`jump button: asking for ${clock(target)} (${target.toFixed(1)}) of ${clock(audio.duration)}`)
+    audio.currentTime = target
   }
 
   const mainButton = () => {
@@ -353,7 +374,7 @@ export default function AudioTest() {
 
       <div className="flex items-baseline justify-between">
         <h1 className="text-2xl font-bold">Audio test</h1>
-        <span className="text-sm text-neutral-400">Opened as: {openedAs()}</span>
+        <span className="text-sm text-neutral-400">v2 · Opened as: {openedAs()}</span>
       </div>
 
       {ready === 'loading' && <p className="text-neutral-300">Getting the test tracks…</p>}
