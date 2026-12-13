@@ -8,9 +8,6 @@ export default function Home() {
       <p className="rounded-full bg-emerald-500/15 px-4 py-2 text-emerald-300">
         This page loaded. The host works on this network.
       </p>
-      <Link to="/audio-test" className="rounded-full bg-emerald-500 px-5 py-2 font-bold text-black">
-        Open the audio test
-      </Link>
       <Link to="/network-test" className="rounded-full bg-neutral-100 px-5 py-2 font-medium text-black">
         Run the network test
       </Link>
