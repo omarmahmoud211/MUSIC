@@ -1,16 +1,28 @@
-import { useEffect, useState } from 'react'
-import { Link, Outlet, useParams } from 'react-router'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { Link, NavLink, Outlet, useMatch, useParams } from 'react-router'
 import { ErrorNote } from '../../components/form.tsx'
 import { messageOf } from '../../lib/errors.ts'
 import { loadRelease, STATUS_LABELS, typeLabel, type Release } from '../../lib/releases.ts'
+import { plural } from '../../lib/words.ts'
 import { Chip, quietButton } from '../parts.tsx'
+import { useFlushOnLeave } from '../useFlushOnLeave.ts'
 import type { WizardContext } from './wizard.ts'
+import { createReleaseWork } from './work.ts'
 
 // The frame around the steps of one release: it loads the release, shows its
 // name and state, and hands it to the step on screen. Each later build step
-// adds a wizard step here (tracks, look, audience and schedule, publish).
+// adds a wizard step here (look, extras, audience and schedule, publish).
 
 type Loaded = { status: 'loading' } | { status: 'missing' } | { status: 'error'; message: string } | { status: 'ready'; release: Release }
+
+// The steps, in order. `end` marks a step whose address is the start of the
+// addresses of other steps.
+const STEPS = [
+  { to: '.', label: 'Basics', end: true },
+  { to: 'tracks', label: 'Tracks', end: false },
+]
+
+const STATUS_TONES = { draft: 'grey', scheduled: 'amber', live: 'green' } as const
 
 export default function ReleaseWizard() {
   const { id = '' } = useParams()
@@ -18,11 +30,21 @@ export default function ReleaseWizard() {
   return <Wizard key={id} id={id} />
 }
 
-const STATUS_TONES = { draft: 'grey', scheduled: 'amber', live: 'green' } as const
+const back = (
+  <Link to="/admin/releases" className="self-start text-sm text-neutral-400 underline underline-offset-4">
+    ← All releases
+  </Link>
+)
 
 function Wizard({ id }: { id: string }) {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
   const [tries, setTries] = useState(0)
+  // Always the same function, so work that finishes later can still use it.
+  const update = useCallback(
+    (saved: Partial<Release>) =>
+      setLoaded((current) => (current.status === 'ready' ? { status: 'ready', release: { ...current.release, ...saved } } : current)),
+    [],
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -38,12 +60,6 @@ function Wizard({ id }: { id: string }) {
       cancelled = true
     }
   }, [id, tries])
-
-  const back = (
-    <Link to="/admin/releases" className="self-start text-sm text-neutral-400 underline underline-offset-4">
-      ← All releases
-    </Link>
-  )
 
   if (loaded.status !== 'ready') {
     return (
@@ -75,12 +91,37 @@ function Wizard({ id }: { id: string }) {
     )
   }
 
-  const { release } = loaded
-  const context: WizardContext = {
-    release,
-    update: (saved) =>
-      setLoaded((current) => (current.status === 'ready' ? { status: 'ready', release: { ...current.release, ...saved } } : current)),
-  }
+  return <Steps release={loaded.release} update={update} />
+}
+
+function Steps({ release, update }: { release: Release; update: (saved: Partial<Release>) => void }) {
+  // One for as long as this release is open.
+  const [work] = useState(() => createReleaseWork(release.id, release.type, (type) => update({ type })))
+
+  useEffect(() => {
+    void work.tracks.load()
+    // Leaving the release stops the songs that are still being added.
+    return () => work.uploads.stop()
+  }, [work])
+  // The Basics step can change the type too.
+  useEffect(() => work.noteType(release.type), [work, release.type])
+  useFlushOnLeave(work)
+
+  const jobs = useSyncExternalStore(work.uploads.subscribe, work.uploads.jobs)
+  const adding = jobs.filter((job) => job.stage !== 'failed').length
+  const failed = jobs.length - adding
+  const busy = adding > 0
+  // Closing or reloading the page would stop the uploads, so the browser asks first.
+  useEffect(() => {
+    if (!busy) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [busy])
+  // The Tracks step shows the songs being added itself.
+  const onTracks = useMatch('/admin/releases/:id/tracks') !== null
+
+  const context: WizardContext = { release, update, work }
 
   return (
     <div className="flex flex-col gap-6">
@@ -95,6 +136,35 @@ function Wizard({ id }: { id: string }) {
           {release.status === 'draft' && <span>· Friends cannot see a draft.</span>}
         </p>
       </div>
+
+      <nav aria-label="Steps of this release" className="flex gap-2">
+        {STEPS.map((step) => (
+          <NavLink
+            key={step.label}
+            to={step.to}
+            end={step.end}
+            className={({ isActive }) =>
+              `flex-1 rounded-xl border px-3 py-2.5 text-center text-sm font-medium ${
+                isActive ? 'border-emerald-400 bg-emerald-500/10 text-emerald-300' : 'border-neutral-700 text-neutral-300'
+              }`
+            }
+          >
+            {step.label}
+          </NavLink>
+        ))}
+      </nav>
+
+      {!onTracks && jobs.length > 0 && (
+        <p role="status" className="rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          {busy
+            ? `Adding ${plural(adding, 'song', 'songs')}… Keep this release open until ${adding === 1 ? 'it is' : 'they are'} done. `
+            : `${plural(failed, 'song', 'songs')} could not be added. `}
+          <Link to="tracks" className="underline underline-offset-4">
+            {busy ? 'See how far it is' : 'See why'}
+          </Link>
+        </p>
+      )}
+
       <Outlet context={context} />
     </div>
   )

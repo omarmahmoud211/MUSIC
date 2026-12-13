@@ -305,6 +305,149 @@ from (values
 ) as t (n, s, e);
 
 -- ---------------------------------------------------------------------------
+-- 3b. The track functions (step 1.5)
+-- ---------------------------------------------------------------------------
+-- A fifth release, a draft, to try the functions on. It is deleted again at
+-- the end of this part, so the parts below are not affected.
+insert into public.releases (id, title) values ('00000000-0000-4000-b000-000000000005', 'Function test');
+
+-- Uploaded files for three new songs (7, 8 and 9). Song 10 has no files, and
+-- song 12 has its audio but no analysis file.
+insert into storage.objects (bucket_id, name)
+select 'media', 'songs/00000000-0000-4000-c000-00000000000' || n || '/00000000-0000-4000-d000-00000000000' || n || '/' || f
+from generate_series(7, 9) as n, (values ('audio.mp3'), ('analysis.json')) as files (f);
+insert into storage.objects (bucket_id, name) values
+  ('media', 'songs/00000000-0000-4000-c000-000000000012/00000000-0000-4000-d000-000000000012/audio.mp3');
+
+-- Nobody but the admin may run them, not even on a release they can see.
+select pg_temp.check_as(p.who || ' cannot ' || f.n, p.uid, f.s, 'ERROR 42501')
+from (values
+  ('friend', '00000000-0000-4000-a000-000000000002'::uuid),
+  ('account without profile', '00000000-0000-4000-a000-000000000004'::uuid),
+  ('visitor', null::uuid)
+) as p (who, uid),
+(values
+  ('add a track',
+   $$select public.add_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000007', '00000000-0000-4000-d000-000000000007', 'Nope', 1000)$$),
+  ('reorder tracks',
+   $$with x as (select public.reorder_tracks('00000000-0000-4000-b000-000000000001', array['00000000-0000-4000-c000-000000000006', '00000000-0000-4000-c000-000000000005', '00000000-0000-4000-c000-000000000001']::uuid[])) select count(*) from x$$),
+  ('remove a track',
+   $$select public.remove_track('00000000-0000-4000-b000-000000000001', '00000000-0000-4000-c000-000000000001')$$),
+  ('delete a release',
+   $$select public.delete_release('00000000-0000-4000-b000-000000000001')$$)
+) as f (n, s);
+
+insert into check_results (name, expected, actual)
+select 'the refused calls changed nothing', '5,6,6,1|2|3',
+  concat_ws(',',
+    (select count(*) from public.releases where id::text like '00000000-0000-4000-b000-%'),
+    (select count(*) from public.songs where id::text like '00000000-0000-4000-c000-%'),
+    (select count(*) from public.release_tracks where release_id::text like '00000000-0000-4000-b000-%'),
+    (select string_agg(position::text, '|' order by position) from public.release_tracks where release_id = '00000000-0000-4000-b000-000000000001'));
+
+-- The admin adds tracks.
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('admin cannot add a track whose audio was not uploaded',
+   $$select public.add_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000010', '00000000-0000-4000-d000-000000000010', 'No files', 1000)$$, 'ERROR P0001'),
+  ('admin cannot add a track whose analysis file was not uploaded',
+   $$select public.add_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000012', '00000000-0000-4000-d000-000000000012', 'No analysis', 1000)$$, 'ERROR P0001'),
+  ('admin cannot add a track to a release that does not exist',
+   $$select public.add_track('00000000-0000-4000-b000-0000000000ff', '00000000-0000-4000-c000-000000000007', '00000000-0000-4000-d000-000000000007', 'Nowhere', 1000)$$, 'ERROR P0001'),
+  ('admin cannot add a track with no length',
+   $$select public.add_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000007', '00000000-0000-4000-d000-000000000007', 'Too short', 0)$$, 'ERROR 23514'),
+  ('admin adds a first track and it gets position 1',
+   $$select public.add_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000007', '00000000-0000-4000-d000-000000000007', 'Seven', 187000)$$, '1'),
+  ('a second track gets position 2',
+   $$select public.add_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000008', '00000000-0000-4000-d000-000000000008', 'Eight', 200000)$$, '2'),
+  ('a third track gets position 3',
+   $$select public.add_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000009', '00000000-0000-4000-d000-000000000009', 'Nine', 215000)$$, '3'),
+  ('the same song cannot be added twice',
+   $$select public.add_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000007', '00000000-0000-4000-d000-000000000007', 'Seven again', 187000)$$, 'ERROR 23505'),
+  ('two tracks of a release cannot share a position',
+   $$with x as (insert into public.release_tracks (release_id, song_id, position) values ('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000002', 2) returning 1) select count(*) from x$$, 'ERROR 23505')
+) as t (n, s, e);
+
+insert into check_results (name, expected, actual)
+select 'a new track has its song, its version, its files and its place',
+  'Seven|187000|songs/00000000-0000-4000-c000-000000000007/00000000-0000-4000-d000-000000000007/audio.mp3|songs/00000000-0000-4000-c000-000000000007/00000000-0000-4000-d000-000000000007/analysis.json|true|1',
+  (select concat_ws('|', s.title, v.duration_ms, v.audio_path, v.analysis_path, (s.current_version_id = v.id)::text, t.position)
+   from public.songs s
+   join public.song_versions v on v.song_id = s.id
+   join public.release_tracks t on t.song_id = s.id
+   where s.id = '00000000-0000-4000-c000-000000000007');
+
+-- The admin puts them in a new order: 9, 7, 8.
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('a new order that leaves a track out is refused',
+   $$with x as (select public.reorder_tracks('00000000-0000-4000-b000-000000000005', array['00000000-0000-4000-c000-000000000009', '00000000-0000-4000-c000-000000000007']::uuid[])) select count(*) from x$$, 'ERROR P0001'),
+  ('a new order that names a track twice is refused',
+   $$with x as (select public.reorder_tracks('00000000-0000-4000-b000-000000000005', array['00000000-0000-4000-c000-000000000009', '00000000-0000-4000-c000-000000000009', '00000000-0000-4000-c000-000000000007']::uuid[])) select count(*) from x$$, 'ERROR P0001'),
+  ('a new order that names a song of another release is refused',
+   $$with x as (select public.reorder_tracks('00000000-0000-4000-b000-000000000005', array['00000000-0000-4000-c000-000000000009', '00000000-0000-4000-c000-000000000007', '00000000-0000-4000-c000-000000000001']::uuid[])) select count(*) from x$$, 'ERROR P0001'),
+  ('an empty new order is refused',
+   $$with x as (select public.reorder_tracks('00000000-0000-4000-b000-000000000005', array[]::uuid[])) select count(*) from x$$, 'ERROR P0001'),
+  ('a missing new order is refused',
+   $$with x as (select public.reorder_tracks('00000000-0000-4000-b000-000000000005', null)) select count(*) from x$$, 'ERROR P0001'),
+  ('admin puts the tracks in a new order',
+   $$with x as (select public.reorder_tracks('00000000-0000-4000-b000-000000000005', array['00000000-0000-4000-c000-000000000009', '00000000-0000-4000-c000-000000000007', '00000000-0000-4000-c000-000000000008']::uuid[])) select count(*) from x$$, '1')
+) as t (n, s, e);
+
+insert into check_results (name, expected, actual)
+select 'the tracks are in the new order, numbered 1 to 3', '9,7,8 at 1,2,3',
+  (select string_agg(right(song_id::text, 1), ',' order by position) || ' at ' || string_agg(position::text, ',' order by position)
+   from public.release_tracks where release_id = '00000000-0000-4000-b000-000000000005');
+
+-- Song 1 (a track of release 1) is put on this release too, as its fourth
+-- track, with a credit. Song 8 and the release get a credit as well.
+insert into public.release_tracks (release_id, song_id, position)
+values ('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000001', 4);
+insert into public.credits (release_id, song_id, role, name) values
+  ('00000000-0000-4000-b000-000000000005', null, 'Producer', 'Function test'),
+  (null, '00000000-0000-4000-c000-000000000008', 'Writer', 'Function test');
+
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('admin takes a track off, and its song is deleted because no release has it',
+   $$select public.remove_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000007')$$, 'true'),
+  ('taking the same track off again changes nothing',
+   $$select public.remove_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000007')$$, 'false'),
+  ('admin takes a shared song off this release, and the song stays',
+   $$select public.remove_track('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000001')$$, 'false')
+) as t (n, s, e);
+
+insert into check_results (name, expected, actual)
+select 'the tracks left are numbered 1 and 2, and the shared song is untouched', '9,8 at 1,2; song 7 gone: true; song 1 on release 1 at 1',
+  (select string_agg(right(song_id::text, 1), ',' order by position) || ' at ' || string_agg(position::text, ',' order by position)
+   from public.release_tracks where release_id = '00000000-0000-4000-b000-000000000005')
+  || '; song 7 gone: ' || (not exists (select 1 from public.songs where id = '00000000-0000-4000-c000-000000000007'))::text
+  || '; song 1 on release 1 at ' || (select position::text from public.release_tracks
+       where release_id = '00000000-0000-4000-b000-000000000001' and song_id = '00000000-0000-4000-c000-000000000001');
+
+-- Song 1 goes back on, so that deleting the release meets a shared song.
+insert into public.release_tracks (release_id, song_id, position)
+values ('00000000-0000-4000-b000-000000000005', '00000000-0000-4000-c000-000000000001', 3);
+
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('admin deletes the release',
+   $$select public.delete_release('00000000-0000-4000-b000-000000000005')$$, 'true'),
+  ('deleting it again changes nothing',
+   $$select public.delete_release('00000000-0000-4000-b000-000000000005')$$, 'false')
+) as t (n, s, e);
+
+insert into check_results (name, expected, actual)
+select 'its own songs, versions and credits went with it, and the shared song stayed', '0,0,0,0,1,1',
+  concat_ws(',',
+    (select count(*) from public.releases where id = '00000000-0000-4000-b000-000000000005'),
+    (select count(*) from public.songs where id in ('00000000-0000-4000-c000-000000000008', '00000000-0000-4000-c000-000000000009')),
+    (select count(*) from public.song_versions where id in ('00000000-0000-4000-d000-000000000008', '00000000-0000-4000-d000-000000000009')),
+    (select count(*) from public.credits where name = 'Function test'),
+    (select count(*) from public.songs where id = '00000000-0000-4000-c000-000000000001'),
+    (select count(*) from public.release_tracks where song_id = '00000000-0000-4000-c000-000000000001'));
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

@@ -77,8 +77,16 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
   let nextId = 1
   const pending = new Map()
   const errors = []
+  // Questions the browser itself asked in a pop-up window, such as "Leave this
+  // page?". They are answered with OK right away, so a check never hangs.
+  const dialogs = []
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data)
+    if (message.method === 'Page.javascriptDialogOpening') {
+      dialogs.push(message.params.type)
+      socket.send(JSON.stringify({ id: nextId++, method: 'Page.handleJavaScriptDialog', params: { accept: true } }))
+      return
+    }
     if (message.id && pending.has(message.id)) {
       const { resolve, reject } = pending.get(message.id)
       pending.delete(message.id)
@@ -138,10 +146,11 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
   const waitText = (needle, { timeout = 15000, gone = false } = {}) =>
     waitFor(async () => (await text()).includes(needle) !== gone, { timeout })
 
-  // Taps the middle of an element the way a finger or mouse would. finder is
-  // JavaScript that gives the element. It fails when the element is missing
-  // or when something else (a menu bar, a pop-up) lies on top of it.
-  async function tap(finder, description) {
+  // Scrolls an element to the middle of the screen and says where its own
+  // middle then is. finder is JavaScript that gives the element. It fails when
+  // the element is missing or when something else (a menu bar, a pop-up) lies
+  // on top of it.
+  async function spotOf(finder, description) {
     let spot = null
     for (let i = 0; i < 30; i++) {
       const next = await js(`(() => { const el = ${finder}; if (!el) return null; el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
@@ -153,6 +162,11 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
     }
     const reachable = await js(`(() => { const el = ${finder}; const top = document.elementFromPoint(${spot.x}, ${spot.y}); return Boolean(el && top && (el === top || el.contains(top))) })()`)
     if (!reachable) throw new Error(`Something lies on top of ${description}, so it cannot be tapped.`)
+    return spot
+  }
+
+  async function tap(finder, description) {
+    const spot = await spotOf(finder, description)
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: spot.x, y: spot.y })
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: spot.x, y: spot.y, button: 'left', clickCount: 1 })
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: spot.x, y: spot.y, button: 'left', clickCount: 1 })
@@ -160,6 +174,7 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
 
   const page = {
     errors,
+    dialogs,
     js,
     text,
     waitFor,
@@ -193,6 +208,12 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
       if (value === '') await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 })
       else await send('Input.insertText', { text: value })
     },
+    // Presses the Enter key in the box that is being typed in.
+    async pressEnter() {
+      const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...key })
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+    },
     // Puts files (full paths on this computer) into a file box, as if picked by hand.
     async setFiles(selector, files) {
       const found = await send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(selector)})` })
@@ -212,6 +233,45 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
     // Taps the first visible thing that matches a CSS selector.
     async clickSelector(selector) {
       await tap(`document.querySelector(${JSON.stringify(selector)})`, selector)
+    },
+    // Presses on the first thing that matches one CSS selector, carries it to
+    // the middle of the first thing that matches another, and lets go: with
+    // the mouse, or with a finger when touch is set. The move is made in small
+    // steps, the way a hand does it. Both must be on screen together.
+    // watch, when given, is called after every small step with the number of
+    // the step (1 to steps) and the spot the finger is on by then. Two things
+    // to know about a finger drag: a move reaches the page only with the next
+    // picture the page draws, so wait a moment before measuring; and shot() in
+    // the middle of one makes the browser report the finger at half its height
+    // once, so take pictures during a mouse drag instead.
+    async drag(fromSelector, toSelector, { touch = false, steps = 14, watch } = {}) {
+      const from = await spotOf(`document.querySelector(${JSON.stringify(fromSelector)})`, fromSelector)
+      const to = await js(
+        `(() => { const el = document.querySelector(${JSON.stringify(toSelector)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, inside: r.y >= 0 && r.bottom <= window.innerHeight } })()`,
+      )
+      if (!to) throw new Error(`Nothing on the page matches ${toSelector}`)
+      if (!to.inside) throw new Error(`${toSelector} is not on screen together with ${fromSelector}, so nothing can be dragged onto it.`)
+      const at = (step) => ({ x: from.x + ((to.x - from.x) * step) / steps, y: from.y + ((to.y - from.y) * step) / steps })
+      if (touch) {
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(0)] })
+        for (let step = 1; step <= steps; step++) {
+          await sleep(20)
+          await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(step)] })
+          if (watch) await watch(step, at(step))
+        }
+        await sleep(60)
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      } else {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at(0) })
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at(0), button: 'left', buttons: 1, clickCount: 1 })
+        for (let step = 1; step <= steps; step++) {
+          await sleep(20)
+          await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at(step), button: 'left', buttons: 1 })
+          if (watch) await watch(step, at(step))
+        }
+        await sleep(60)
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at(steps), button: 'left', clickCount: 1 })
+      }
     },
     // True when a visible button, link or label with exactly this text is on the page.
     has(label) {

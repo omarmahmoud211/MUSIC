@@ -3,8 +3,9 @@ import { Link, useNavigate } from 'react-router'
 import { ErrorNote } from '../components/form.tsx'
 import { messageOf } from '../lib/errors.ts'
 import { mediaLinks } from '../lib/media.ts'
-import { createDraft, deleteRelease, loadReleases, STATUS_LABELS, typeLabel, type Release } from '../lib/releases.ts'
+import { createDraft, deleteRelease, loadReleases, STATUS_LABELS, typeLabel, type ReleaseSummary } from '../lib/releases.ts'
 import { cairoDate } from '../lib/time.ts'
+import { plural } from '../lib/words.ts'
 import { card, Chip, Confirm, dangerButton, quietButton } from './parts.tsx'
 
 // The admin's Releases screen: every release, drafts included, newest first.
@@ -14,7 +15,7 @@ const STATUS_TONES = { draft: 'grey', scheduled: 'amber', live: 'green' } as con
 
 export default function Releases() {
   const navigate = useNavigate()
-  const [releases, setReleases] = useState<Release[] | null>(null)
+  const [releases, setReleases] = useState<ReleaseSummary[] | null>(null)
   // Addresses of the covers, by their place in storage.
   const [covers, setCovers] = useState<Map<string, string>>(new Map())
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -120,7 +121,7 @@ function ReleaseCard({
   onDeleted,
   onError,
 }: {
-  release: Release
+  release: ReleaseSummary
   // The address of the cover picture, once known.
   cover: string | undefined
   onDeleted: () => void
@@ -166,7 +167,8 @@ function ReleaseCard({
             <Chip tone={STATUS_TONES[release.status]}>{STATUS_LABELS[release.status]}</Chip>
           </p>
           <p className="text-sm text-neutral-400">
-            {typeLabel(release.type)} · started {cairoDate(release.created_at)}
+            {typeLabel(release.type)} · {release.tracks === 0 ? 'no tracks yet' : plural(release.tracks, 'track', 'tracks')} · started{' '}
+            {cairoDate(release.created_at)}
           </p>
         </div>
       </div>
@@ -175,7 +177,9 @@ function ReleaseCard({
         <Confirm
           question={
             <>
-              Delete {title ? <strong dir="auto">{title}</strong> : 'this untitled release'}? Its cover is deleted too. This cannot be undone.
+              Delete {title ? <strong dir="auto">{title}</strong> : 'this untitled release'}?{' '}
+              {release.tracks === 0 ? 'Its cover is deleted too.' : `Its cover and its ${plural(release.tracks, 'song', 'songs')} are deleted too.`} This cannot
+              be undone.
             </>
           }
           yes="Yes, delete"

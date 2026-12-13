@@ -185,8 +185,8 @@ try {
   check('the check ran to the end', false, error instanceof Error ? error.message : String(error))
 } finally {
   try {
-    const left = adminClient ? await removeCheckReleases(adminClient) : { releases: 0, files: 0 }
-    check('the throwaway release and files are deleted', left.releases + left.files === 0, show(left))
+    const left = adminClient ? await removeCheckReleases(adminClient) : { releases: 0, songs: 0, files: 0 }
+    check('the throwaway release and files are deleted', left.releases + left.songs + left.files === 0, show(left))
   } catch (error) {
     check('the throwaway release and files are deleted', false, String(error))
   }

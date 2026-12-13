@@ -241,14 +241,15 @@ try {
   check('its blurred copy is still 256 x 256', blur.width === 256 && blur.height === 256, show(blur))
 
   // Change the title and leave at once: the list must already show it.
+  check('the first step leads on to the tracks', await page.has('Next: Tracks'))
   await page.type('input[name="title"]', `${title} 2`)
-  await page.click('Done')
-  check('Done goes back to the list', await page.waitFor(async () => (await page.path()) === '/admin/releases'), await page.path())
+  await page.click('← All releases')
+  check('the link at the top goes back to the list', await page.waitFor(async () => (await page.path()) === '/admin/releases'), await page.path())
   const CARDS = 'main li'
   const hasCard = (words) => page.js(`[...document.querySelectorAll('${CARDS}')].some((card) => card.innerText.includes(${show(words)}))`)
   check('a title typed just before leaving is saved and shown', await page.waitFor(() => hasCard(`${title} 2`)), await page.text())
   const cardText = await page.js(`[...document.querySelectorAll('${CARDS}')].find((card) => card.innerText.includes(${show(`${title} 2`)}))?.innerText ?? ''`)
-  check('the list shows it as a draft EP', cardText.includes('Draft') && cardText.includes('EP · started'), cardText)
+  check('the list shows it as a draft EP without tracks', cardText.includes('Draft') && cardText.includes('EP · no tracks yet · started'), cardText)
   const thumb = await page.waitFor(() =>
     page.js(`(() => { const card = [...document.querySelectorAll('${CARDS}')].find((item) => item.innerText.includes(${show(`${title} 2`)})); const img = card?.querySelector('img'); return Boolean(img && img.naturalWidth > 0) })()`),
   )
@@ -294,8 +295,8 @@ try {
   check('the check ran to the end', false, error instanceof Error ? error.message : String(error))
 } finally {
   try {
-    const left = api ? await removeCheckReleases(api) : { releases: 0, files: 0 }
-    check('the throwaway release and files are deleted', left.releases + left.files === 0, show(left))
+    const left = api ? await removeCheckReleases(api) : { releases: 0, songs: 0, files: 0 }
+    check('the throwaway release and files are deleted', left.releases + left.songs + left.files === 0, show(left))
   } catch (error) {
     check('the throwaway release and files are deleted', false, String(error))
   }

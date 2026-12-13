@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
 import { isExpired, isUsed, loadFriends } from '../lib/friends.ts'
 import { loadReleases } from '../lib/releases.ts'
+import { plural } from '../lib/words.ts'
 
 // The admin's first screen. Each later step adds its own card here (latest
 // release, next drop, storage used, unread notes). A card shows up only when
@@ -17,8 +18,6 @@ interface ReleaseCounts {
   all: number
   drafts: number
 }
-
-const plural = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`)
 
 export default function Dashboard() {
   const { state } = useAuth()

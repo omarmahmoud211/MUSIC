@@ -407,7 +407,26 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_track: {
+        Args: {
+          p_duration_ms: number
+          p_release_id: string
+          p_song_id: string
+          p_title: string
+          p_version_id: string
+        }
+        Returns: number
+      }
+      delete_release: { Args: { p_release_id: string }; Returns: boolean }
       net_check: { Args: Record<PropertyKey, never>; Returns: string }
+      remove_track: {
+        Args: { p_release_id: string; p_song_id: string }
+        Returns: boolean
+      }
+      reorder_tracks: {
+        Args: { p_release_id: string; p_song_ids: string[] }
+        Returns: undefined
+      }
     }
     Enums: {
       audience_mode: "everyone" | "selected"

@@ -8,13 +8,16 @@ const inputClass =
 interface FieldProps extends Omit<ComponentProps<'input'>, 'className' | 'id'> {
   label: string
   hint?: ReactNode
+  // The label is then only read out, not shown: for rows where the
+  // placeholder already says what the box is for.
+  hideLabel?: boolean
 }
 
-export function TextField({ label, hint, ...input }: FieldProps) {
+export function TextField({ label, hint, hideLabel = false, ...input }: FieldProps) {
   const id = useId()
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium text-neutral-200">
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'text-sm font-medium text-neutral-200'}>
         {label}
       </label>
       <input id={id} className={inputClass} {...input} />

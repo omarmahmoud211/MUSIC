@@ -2,10 +2,11 @@ import { isHex } from './color.ts'
 import type { PreparedCover } from './cover.ts'
 import type { Database } from './database.types.ts'
 import { explain, explainStorage, NO_SERVER } from './errors.ts'
-import { forgetMediaLink, MEDIA_BUCKET } from './media.ts'
+import { forgetMediaLink, listFiles, MEDIA_BUCKET, removeFiles } from './media.ts'
 import { PALETTE_SIZE } from './palette.ts'
 import { allSaved } from './saver.ts'
 import { supabase } from './supabase.ts'
+import { songsOnlyOn } from './tracks.ts'
 
 // What the admin's Releases screens read and change. The database decides who
 // may do each of these: for anyone but the admin they return nothing or fail.
@@ -13,6 +14,8 @@ import { supabase } from './supabase.ts'
 export type Release = Database['public']['Tables']['releases']['Row']
 export type ReleaseType = Database['public']['Enums']['release_type']
 export type ReleaseStatus = Database['public']['Enums']['release_status']
+// A release as the lists show it: with the number of its tracks.
+export type ReleaseSummary = Release & { tracks: number }
 
 export const TITLE_MAX = 100
 
@@ -42,13 +45,13 @@ export function paletteOf(release: Pick<Release, 'palette'>): string[] | null {
 }
 
 // Every release, newest first. Friends get only the ones they may see; the admin gets all.
-export async function loadReleases(): Promise<Release[]> {
+export async function loadReleases(): Promise<ReleaseSummary[]> {
   if (!supabase) throw new Error(NO_SERVER)
   // A title typed a second ago may still be on its way to the server.
   await allSaved()
-  const { data, error } = await supabase.from('releases').select('*').order('created_at', { ascending: false })
+  const { data, error } = await supabase.from('releases').select('*, release_tracks(count)').order('created_at', { ascending: false })
   if (error) throw explain(error, 'load the releases')
-  return data
+  return data.map(({ release_tracks: counted, ...release }) => ({ ...release, tracks: counted[0]?.count ?? 0 }))
 }
 
 // One release, or null when there is none with this id.
@@ -108,24 +111,16 @@ export async function saveCover(id: string, prepared: PreparedCover): Promise<Re
   return data
 }
 
-// Deletes a release and its files for good. The files go first: if that fails
-// the release is still there and the delete can simply be tried again.
+// Deletes a release for good, with its cover and with every song that is on
+// no other release. The files go first: if that fails the release is still
+// there and the delete can simply be tried again.
 export async function deleteRelease(id: string): Promise<void> {
   if (!supabase) throw new Error(NO_SERVER)
-  const bucket = supabase.storage.from(MEDIA_BUCKET)
-  const folder = `releases/${id}`
-  const listed = await bucket.list(folder, { limit: 1000 })
-  if (listed.error) throw explainStorage(listed.error, 'look up the files of this release')
-  const paths = listed.data.filter((entry) => entry.id !== null).map((entry) => `${folder}/${entry.name}`)
-  if (paths.length > 0) {
-    const removed = await bucket.remove(paths)
-    if (removed.error) throw explainStorage(removed.error, 'delete the files of this release')
-    // Storage answers "fine, nothing deleted" when it refuses, so count.
-    if (removed.data.length < paths.length) throw new Error('Could not delete the files of this release. Only the admin may do this.')
-    for (const path of paths) forgetMediaLink(path)
-  }
+  const songs = await songsOnlyOn(id)
+  const folders = [`releases/${id}`, ...songs.map((songId) => `songs/${songId}`)]
+  const files = (await Promise.all(folders.map((folder) => listFiles(folder)))).flat()
+  await removeFiles(files)
 
-  const { data, error } = await supabase.from('releases').delete().eq('id', id).select('id')
+  const { error } = await supabase.rpc('delete_release', { p_release_id: id })
   if (error) throw explain(error, 'delete the release')
-  if (data.length === 0) throw new Error('Could not delete the release. It no longer exists, or only the admin may do this.')
 }

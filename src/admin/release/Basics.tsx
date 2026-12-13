@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { Link } from 'react-router'
 import { ErrorNote, TextField } from '../../components/form.tsx'
 import { prepareCover, SMALL_COVER } from '../../lib/cover.ts'
 import { messageOf } from '../../lib/errors.ts'
 import { mediaLinks } from '../../lib/media.ts'
 import { paletteOf, RELEASE_TYPES, saveCover, saveRelease, TITLE_MAX, type ReleaseBasics, type ReleaseType } from '../../lib/releases.ts'
 import { createSaver, type SaveState } from '../../lib/saver.ts'
-import { card, quietButton } from '../parts.tsx'
+import { card, quietButton, SaveNote, StepLinks } from '../parts.tsx'
+import { useFlushOnLeave } from '../useFlushOnLeave.ts'
 import { useWizard } from './wizard.ts'
 
 // Wizard step 1: the title, the type and the cover. Everything saves by
@@ -35,20 +35,7 @@ export default function Basics() {
     ),
   )
 
-  // Leaving the screen, or putting the app in the background, saves at once.
-  useEffect(() => {
-    const onHide = () => {
-      if (document.visibilityState === 'hidden') void saver.flush()
-    }
-    const onLeave = () => void saver.flush()
-    document.addEventListener('visibilitychange', onHide)
-    window.addEventListener('pagehide', onLeave)
-    return () => {
-      document.removeEventListener('visibilitychange', onHide)
-      window.removeEventListener('pagehide', onLeave)
-      void saver.flush()
-    }
-  }, [saver])
+  useFlushOnLeave(saver)
 
   return (
     <div className="flex flex-col gap-8">
@@ -118,29 +105,8 @@ export default function Basics() {
 
       <CoverSection />
 
-      <Link to="/admin/releases" className="rounded-full bg-emerald-500 px-5 py-3 text-center text-base font-bold text-black">
-        Done
-      </Link>
+      <StepLinks next={{ to: 'tracks', label: 'Next: Tracks' }} />
     </div>
-  )
-}
-
-function SaveNote({ state, onRetry }: { state: SaveState; onRetry: () => void }) {
-  if (state.status === 'idle') return null
-  if (state.status === 'error') {
-    return (
-      <span role="alert" className="flex items-center gap-2 text-sm text-red-300">
-        Not saved
-        <button type="button" onClick={onRetry} className="underline underline-offset-4">
-          Try again
-        </button>
-      </span>
-    )
-  }
-  return (
-    <span role="status" className="text-sm text-neutral-400">
-      {state.status === 'saving' ? 'Saving…' : 'Saved'}
-    </span>
   )
 }
 

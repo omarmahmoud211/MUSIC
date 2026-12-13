@@ -4,6 +4,8 @@ import Dashboard from './Dashboard.tsx'
 import Friends from './Friends.tsx'
 import Basics from './release/Basics.tsx'
 import ReleaseWizard from './release/ReleaseWizard.tsx'
+import SongEditor from './release/SongEditor.tsx'
+import Tracks from './release/Tracks.tsx'
 import Releases from './Releases.tsx'
 
 // Every admin screen. This file and everything it uses is downloaded only when
@@ -17,6 +19,8 @@ export default function AdminRoutes() {
         {/* The wizard for one release. Each later step adds its own page under it. */}
         <Route path="releases/:id" element={<ReleaseWizard />}>
           <Route index element={<Basics />} />
+          <Route path="tracks" element={<Tracks />} />
+          <Route path="tracks/:songId" element={<SongEditor />} />
         </Route>
         <Route path="friends" element={<Friends />} />
         <Route path="*" element={<NoSuchScreen />} />

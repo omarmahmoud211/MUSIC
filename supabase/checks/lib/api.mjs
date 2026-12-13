@@ -45,18 +45,31 @@ export async function logIn(username, password) {
   return { client, id: data.user.id }
 }
 
-// Releases and files count as a check's own when the release's title starts
-// with CHECK_LABEL, or when a throwaway account uploaded the file.
+// A release counts as a check's own when its title starts with CHECK_LABEL.
+// A song does when it is on such a release and on no other. A file does when
+// it belongs to one of those, or when a throwaway account uploaded it.
+const ON_RELEASE = (title) => `
+  exists (
+    select 1 from public.release_tracks t join public.releases r on r.id = t.release_id
+    where t.song_id = s.id and r.title ${title} '${CHECK_LABEL}:%'
+  )`
+const CHECK_SONGS = `${ON_RELEASE('like')} and not ${ON_RELEASE('not like')}`
 const CHECK_FILES = `
   o.bucket_id = 'media' and (
     o.owner_id in (select p.id::text from public.profiles p where p.username ~ '^chk_[0-9a-f]{10}$')
-    or split_part(o.name, '/', 2) in (select r.id::text from public.releases r where r.title like '${CHECK_LABEL}:%')
+    or (split_part(o.name, '/', 1) = 'releases'
+        and split_part(o.name, '/', 2) in (select r.id::text from public.releases r where r.title like '${CHECK_LABEL}:%'))
+    or (split_part(o.name, '/', 1) = 'songs'
+        and split_part(o.name, '/', 2) in (select s.id::text from public.songs s where ${CHECK_SONGS}))
   )`
 
-// Deletes the releases and files the checks made (also leftovers of a run that
-// crashed) and reports what is still there. Files can only be deleted through
-// the storage service, so this needs the client of a logged-in admin. Call it
-// before the throwaway accounts are deleted.
+// Deletes the releases, songs and files the checks made (also leftovers of a
+// run that crashed) and reports what is still there. Files can only be deleted
+// through the storage service, so this needs the client of a logged-in admin.
+// Call it before the throwaway accounts are deleted.
+//
+// "songs" in the answer counts every song that is on no release at all. The
+// app never leaves one behind, so any such song is a leftover.
 export async function removeCheckReleases(client) {
   const names = sql(`select o.name from storage.objects o where ${CHECK_FILES};`).map((row) => row.name)
   if (names.length > 0) {
@@ -64,11 +77,13 @@ export async function removeCheckReleases(client) {
     if (error) throw new Error(`Could not delete the check's files: ${error.message}`)
   }
   const [left] = sql(`
+    delete from public.songs s where ${CHECK_SONGS};
     delete from public.releases where title like '${CHECK_LABEL}:%';
     select (select count(*) from public.releases where title like '${CHECK_LABEL}:%') as releases,
+           (select count(*) from public.songs s where not exists (select 1 from public.release_tracks t where t.song_id = s.id)) as songs,
            (select count(*) from storage.objects o where ${CHECK_FILES}) as files;
   `)
-  return { releases: Number(left.releases), files: Number(left.files) }
+  return { releases: Number(left.releases), songs: Number(left.songs), files: Number(left.files) }
 }
 
 // Collects results and prints them. finish() ends the program with the right exit code.

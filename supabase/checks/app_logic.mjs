@@ -1,13 +1,34 @@
 // Checks the app's own maths and helpers, with made-up input: color
-// conversion, the five-color palette, the blur, and saving-by-itself.
-// No server is contacted and nothing is uploaded.
+// conversion, the five-color palette, the blur, saving-by-itself, telling an
+// MP3 from other files, the audio analysis file, song titles and lengths, the
+// tracklist and the upload queue. No server is contacted and nothing is
+// uploaded.
 //
 // Run it with:   npm run logic:check
 
+import { readFileSync } from 'node:fs'
+import { analyzeAudio, ANALYSIS_VERSION, BAND_COUNT, createFft, encodeAnalysis, FRAMES_PER_SECOND, parseAnalysis, PEAK_COUNT } from '../../src/lib/analysis.ts'
 import { blurPixels } from '../../src/lib/blur.ts'
 import { chroma, distance, hexToRgb, isHex, labToRgb, rgbToLab, toHex } from '../../src/lib/color.ts'
+import { inspectMp3 } from '../../src/lib/mp3.ts'
 import { extractPalette, PALETTE_SIZE } from '../../src/lib/palette.ts'
 import { allSaved, createSaver } from '../../src/lib/saver.ts'
+import {
+  formatBytes,
+  formatDuration,
+  formatFeatures,
+  formatTotal,
+  moved,
+  parseFeatures,
+  SONG_TITLE_MAX,
+  suggestType,
+  titleFromFileName,
+  typeAfterCountChange,
+} from '../../src/lib/songs.ts'
+import { createTracklist } from '../../src/lib/tracklist.ts'
+import { createTrackQueue } from '../../src/lib/trackQueue.ts'
+import { plural } from '../../src/lib/words.ts'
+import { wavFile } from './lib/songs.mjs'
 
 const results = []
 const check = (name, passed, detail = '') => {
@@ -233,6 +254,429 @@ const blocks = picture(128, (x, y) => {
   check('a list that loads right after a change waits for the save', early === false && listLoaded === true && s.states.at(-1) === 'saved')
   await s.saver.flush()
   check('flushing with nothing to save does nothing', s.sent.length === 1)
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const show = (value) => JSON.stringify(value)
+
+// --- Is it an MP3? -------------------------------------------------------------
+// The test song: one second of a low note, one of silence, one of a high note.
+const fixture = new Uint8Array(readFileSync(new URL('./fixtures/tones.mp3', import.meta.url)))
+{
+  const info = inspectMp3(fixture)
+  check(
+    'the test song is recognised as an MP3: 320 kbps, 44.1 kHz, stereo',
+    info?.bitrate === 320 && info.sampleRate === 44100 && info.channels === 2 && info.tagBytes === 45,
+    show(info),
+  )
+  check('it still is without the tag in front of it', inspectMp3(fixture.subarray(45))?.tagBytes === 0)
+
+  // A big tag in front, the way a file with a picture inside it has one.
+  const tagSize = 300_000
+  const tagged = new Uint8Array(10 + tagSize + fixture.length - 45)
+  tagged.set([0x49, 0x44, 0x33, 4, 0, 0, (tagSize >> 21) & 0x7f, (tagSize >> 14) & 0x7f, (tagSize >> 7) & 0x7f, tagSize & 0x7f])
+  tagged.set(fixture.subarray(45), 10 + tagSize)
+  check('and with a big picture stored in front of the sound', inspectMp3(tagged)?.tagBytes === 10 + tagSize, show(inspectMp3(tagged)))
+
+  check('a WAV file is not taken for an MP3', inspectMp3(wavFile()) === null)
+
+  const roll = dice(5)
+  const noise = Uint8Array.from({ length: 200_000 }, () => Math.floor(roll() * 256))
+  const text = new TextEncoder().encode('these are words, not a song. '.repeat(500))
+  // The first four bytes of an MP3 frame, with nothing real after them.
+  const lucky = new Uint8Array(8000)
+  lucky.set([0xff, 0xfb, 0x90, 0x00])
+  check(
+    'neither are random bytes, plain words, an empty file, or four lucky bytes',
+    inspectMp3(noise) === null && inspectMp3(text) === null && inspectMp3(new Uint8Array(0)) === null && inspectMp3(lucky) === null,
+  )
+}
+
+// --- Audio analysis: the maths ---------------------------------------------------
+{
+  // The fast transform against the slow textbook sum.
+  const size = 64
+  const fft = createFft(size)
+  const re = Float64Array.from({ length: size }, (_, n) => Math.sin(n * 0.7) + 0.3 * Math.cos(n * 2.1) + (n % 5) / 7)
+  const im = new Float64Array(size)
+  const slow = Array.from({ length: size }, (_, k) => {
+    let r = 0
+    let i = 0
+    for (let n = 0; n < size; n++) {
+      r += re[n] * Math.cos((2 * Math.PI * k * n) / size)
+      i -= re[n] * Math.sin((2 * Math.PI * k * n) / size)
+    }
+    return [r, i]
+  })
+  fft.transform(re, im)
+  const worst = Math.max(...slow.map(([r, i], k) => Math.hypot(r - re[k], i - im[k])))
+  check('the fast transform gives the same numbers as the slow textbook sum', worst < 1e-9, `off by ${worst}`)
+
+  const tone = Float64Array.from({ length: size }, (_, n) => Math.cos((2 * Math.PI * 5 * n) / size))
+  const none = new Float64Array(size)
+  fft.transform(tone, none)
+  const strength = Array.from(tone, (value, k) => Math.hypot(value, none[k]))
+  check('one pure pitch lands in one slot only', Math.abs(strength[5] - 32) < 1e-9 && strength.every((value, k) => k === 5 || k === size - 5 || value < 1e-9), show(strength.map((value) => Math.round(value))))
+  let refused = false
+  try {
+    createFft(48)
+  } catch {
+    refused = true
+  }
+  check('a size that is not a power of two is refused', refused)
+}
+
+// --- Audio analysis: a made-up song ----------------------------------------------
+const RATE = 44100
+// Like the test song: a low note (110 Hz), silence, a high note (3520 Hz, half as loud).
+const threeParts = Float32Array.from({ length: RATE * 3 }, (_, n) => {
+  const t = n / RATE
+  return t < 1 ? 0.5 * Math.sin(2 * Math.PI * 110 * t) : t < 2 ? 0 : 0.25 * Math.sin(2 * Math.PI * 3520 * t)
+})
+const frameOf = (analysis, frame) => [...analysis.levels.subarray(frame * BAND_COUNT, (frame + 1) * BAND_COUNT)]
+const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
+{
+  const analysis = await analyzeAudio([threeParts, threeParts], RATE)
+  check(
+    `three seconds give ${PEAK_COUNT} peaks and ${3 * FRAMES_PER_SECOND} moments of ${BAND_COUNT} bands`,
+    analysis.duration === 3 && analysis.peaks.length === PEAK_COUNT && analysis.levels.length === 3 * FRAMES_PER_SECOND * BAND_COUNT,
+    `${analysis.duration} s, ${analysis.peaks.length} peaks, ${analysis.levels.length} levels`,
+  )
+  const low = frameOf(analysis, 10)
+  const quiet = frameOf(analysis, 30)
+  const high = frameOf(analysis, 50)
+  check('the low note lights a low band, at full strength', loudestBand(low) === 2 && low[2] === 255 && low.slice(6).every((level) => level === 0), low.join(' '))
+  check('the silence lights nothing', quiet.every((level) => level === 0), quiet.join(' '))
+  check(
+    'the high note lights a high band, a little weaker because it is half as loud',
+    loudestBand(high) === 11 && high[11] >= 215 && high[11] <= 245 && high.slice(0, 9).every((level) => level === 0),
+    high.join(' '),
+  )
+  const third = PEAK_COUNT / 3
+  const part = (k) => [...analysis.peaks.subarray(Math.ceil(k * third) + 2, Math.floor((k + 1) * third) - 2)]
+  const lowPart = part(0)
+  const highPart = part(2)
+  check('the waveform is tallest in the loud part', Math.max(...analysis.peaks) === 255 && Math.max(...lowPart) === 255, String(Math.max(...lowPart)))
+  check('flat in the silence', part(1).every((peak) => peak === 0))
+  check(
+    'and lower and even in the half-as-loud part',
+    Math.min(...highPart) >= 100 && Math.max(...highPart) <= 130 && Math.max(...highPart) - Math.min(...highPart) <= 3,
+    `${Math.min(...highPart)} to ${Math.max(...highPart)}`,
+  )
+
+  const mono = await analyzeAudio([threeParts], RATE)
+  check('one channel gives the same result as the same sound on both', show([...mono.levels]) === show([...analysis.levels]) && show([...mono.peaks]) === show([...analysis.peaks]))
+
+  let turns = 0
+  const withPauses = await analyzeAudio([threeParts, threeParts], RATE, {
+    pause: async () => {
+      turns += 1
+    },
+  })
+  check('the work stops now and then to let the screen breathe, with the same result', turns > 5 && show([...withPauses.levels]) === show([...analysis.levels]), `${turns} pauses`)
+
+  // The file.
+  const text = encodeAnalysis(analysis)
+  const file = JSON.parse(text)
+  check(
+    'the analysis file says what it holds',
+    file.version === ANALYSIS_VERSION && file.duration === 3 && file.peaks.length === PEAK_COUNT && file.fps === FRAMES_PER_SECOND && file.bands === BAND_COUNT && file.range === 60 && typeof file.levels === 'string',
+    text.slice(0, 120),
+  )
+  const back = parseAnalysis(text)
+  check(
+    'reading the file back gives exactly what went in',
+    back !== null && back.duration === 3 && show([...back.peaks]) === show([...analysis.peaks]) && show([...back.levels]) === show([...analysis.levels]),
+  )
+  const broken = [
+    'not a file at all',
+    'null',
+    '[]',
+    show({ ...file, version: 2 }),
+    show({ ...file, bands: 8 }),
+    show({ ...file, fps: 30 }),
+    show({ ...file, peaks: file.peaks.slice(1) }),
+    show({ ...file, peaks: [300, ...file.peaks.slice(1)] }),
+    show({ ...file, levels: file.levels.slice(0, 20) }),
+    show({ ...file, levels: 7 }),
+    show({ ...file, duration: 'long' }),
+  ]
+  check('a file of another kind, or a damaged one, is refused instead of trusted', broken.every((damaged) => parseAnalysis(damaged) === null), show(broken.map((damaged) => parseAnalysis(damaged) === null)))
+}
+{
+  const silent = await analyzeAudio([new Float32Array(RATE)], RATE)
+  check('pure silence gives all zeros', silent.peaks.every((peak) => peak === 0) && silent.levels.every((level) => level === 0) && silent.levels.length === FRAMES_PER_SECOND * BAND_COUNT)
+  const nothing = await analyzeAudio([new Float32Array(0)], RATE)
+  check('no sound at all does not break it', nothing.duration === 0 && nothing.levels.length === 0 && parseAnalysis(encodeAnalysis(nothing))?.levels.length === 0)
+
+  // A very quiet recording must stay quiet instead of being turned all the way up.
+  const whisper = Float32Array.from({ length: RATE }, (_, n) => 0.001 * Math.sin((2 * Math.PI * 440 * n) / RATE))
+  const quiet = await analyzeAudio([whisper], RATE)
+  const top = Math.max(...quiet.levels)
+  check('a whisper-quiet song is not blown up to full strength', top >= 160 && top <= 180, String(top))
+
+  // One loud burst in a minute of soft music must not flatten everything else.
+  const minute = Float32Array.from({ length: RATE * 60 }, (_, n) => 0.05 * Math.sin((2 * Math.PI * 440 * n) / RATE))
+  const middle = Math.round((600 + 0.5) * (RATE / FRAMES_PER_SECOND))
+  for (let n = middle - 880; n < middle + 880; n++) minute[n] = Math.sin((2 * Math.PI * 440 * n) / RATE)
+  const soft = await analyzeAudio([minute], RATE)
+  const usual = frameOf(soft, 300)
+  check('one loud burst does not flatten the rest of the song', Math.max(...usual) >= 250, usual.join(' '))
+
+  // Three minutes of sound, like a real song.
+  const roll = dice(21)
+  const long = Float32Array.from({ length: RATE * 180 }, (_, n) => 0.4 * Math.sin(n * 0.05) + 0.2 * (roll() - 0.5))
+  const started = performance.now()
+  const song = await analyzeAudio([long, long], RATE)
+  const took = performance.now() - started
+  const size = encodeAnalysis(song).length
+  check('a three-minute song is analysed in a few seconds at most', took < 4000, `${Math.round(took)} ms`)
+  check('and its analysis file stays under 100 kB', size < 100_000 && song.levels.length === 180 * FRAMES_PER_SECOND * BAND_COUNT, `${size} characters`)
+}
+
+// --- Song titles, featured artists, lengths ---------------------------------------
+{
+  const titles = {
+    '01 - My_Song (final).mp3': 'My Song (final)',
+    '03. Third.MP3': 'Third',
+    '12) Twelve.mp3': 'Twelve',
+    '7 Rings.mp3': '7 Rings',
+    '1.5 Degrees.mp3': '1.5 Degrees',
+    '  spaced   out  .mp3': 'spaced out',
+    'أغنية جديدة.mp3': 'أغنية جديدة',
+    'no ending': 'no ending',
+    '.mp3': '',
+  }
+  const got = Object.keys(titles).map(titleFromFileName)
+  check('a file name becomes a tidy first title', show(got) === show(Object.values(titles)), show(got))
+  check(`a very long file name is cut to ${SONG_TITLE_MAX} letters`, titleFromFileName(`${'x'.repeat(300)}.mp3`).length === SONG_TITLE_MAX)
+
+  const names = parseFeatures(' Name One ,name one, Second;  Third ، رابع\nFifth,,')
+  check('featured artists are read from commas, Arabic commas, semicolons and new lines, each name once', show(names) === show(['Name One', 'Second', 'Third', 'رابع', 'Fifth']), show(names))
+  check('at most ten names, each at most 60 letters', parseFeatures(Array.from({ length: 14 }, (_, i) => `Artist ${i}`).join(',')).length === 10 && parseFeatures('y'.repeat(90))[0].length === 60)
+  check('and written back with commas', formatFeatures(names) === 'Name One, Second, Third, رابع, Fifth' && show(parseFeatures(formatFeatures(names))) === show(names) && parseFeatures('  ').length === 0)
+
+  const lengths = [formatDuration(187_324), formatDuration(3_727_000), formatDuration(0), formatDuration(59_500), formatDuration(3030)]
+  check('lengths read like a clock', show(lengths) === show(['3:07', '1:02:07', '0:00', '1:00', '0:03']), show(lengths))
+  const totals = [formatTotal(42_000), formatTotal(1_052_000), formatTotal(3_900_000), formatTotal(3_600_000), formatTotal(59_600)]
+  check('the length of a whole release is said in words', show(totals) === show(['42 sec', '18 min', '1 hr 5 min', '1 hr', '1 min']), show(totals))
+  const sizes = [formatBytes(7.5 * 1024 * 1024), formatBytes(50 * 1024 * 1024), formatBytes(300 * 1024), formatBytes(10)]
+  check('file sizes too', show(sizes) === show(['7.5 MB', '50 MB', '300 kB', '1 kB']), show(sizes))
+  check('"1 track" but "3 tracks"', plural(1, 'track', 'tracks') === '1 track' && plural(3, 'track', 'tracks') === '3 tracks' && plural(0, 'track', 'tracks') === '0 tracks')
+
+  const types = [0, 1, 2, 6, 7, 20].map(suggestType)
+  check('1 track is a single, 2 to 6 an EP, 7 or more an album', show(types) === show(['single', 'single', 'ep', 'ep', 'album', 'album']), show(types))
+  const follows = [typeAfterCountChange('single', 1, 2), typeAfterCountChange('ep', 6, 7), typeAfterCountChange('album', 7, 6), typeAfterCountChange('ep', 2, 1)]
+  check('the type follows the number of tracks up and down', show(follows) === show(['ep', 'album', 'ep', 'single']), show(follows))
+  const stays = [typeAfterCountChange('album', 1, 2), typeAfterCountChange('single', 6, 7), typeAfterCountChange('single', 0, 1), typeAfterCountChange('ep', 2, 3)]
+  check('but a type picked by hand stays, and nothing changes when nothing needs to', stays.every((next) => next === null), show(stays))
+
+  const letters = ['a', 'b', 'c', 'd']
+  const moves = [moved(letters, 0, 2), moved(letters, 3, 0), moved(letters, 1, 1), moved(letters, 1, 99), moved(letters, 9, 0)].map((list) => list.join(''))
+  check('moving an item gives a new list in the new order', show(moves) === show(['bcad', 'dabc', 'abcd', 'acdb', 'abcd']) && letters.join('') === 'abcd', show(moves))
+}
+
+// --- The tracklist ---------------------------------------------------------------
+{
+  const track = (songId) => ({ songId, title: `Song ${songId}`, features: [], versionId: `v-${songId}`, durationMs: 1000 })
+  // A pretend server: keeps its own order, remembers what it was asked, answers
+  // after a moment, and can be told to fail.
+  const pretend = (ids = 'abc') => {
+    const box = { rows: [...ids].map(track), calls: [], failing: {}, notified: 0 }
+    box.list = createTracklist({
+      load: async () => {
+        box.calls.push('load')
+        await pause(10)
+        if (box.failing.load) throw new Error('no connection')
+        return box.rows.map((row) => ({ ...row }))
+      },
+      reorder: async (songIds) => {
+        box.calls.push(`reorder ${songIds.join('')}`)
+        await pause(10)
+        if (box.failing.reorder) throw new Error('the order was refused')
+        box.rows = songIds.map((id) => box.rows.find((row) => row.songId === id))
+      },
+      remove: async (songId) => {
+        box.calls.push(`remove ${songId}`)
+        await pause(10)
+        if (box.failing.remove) throw new Error('the removal was refused')
+        box.rows = box.rows.filter((row) => row.songId !== songId)
+      },
+    })
+    box.list.subscribe(() => (box.notified += 1))
+    box.order = () => box.list.state().tracks.map((item) => item.songId).join('')
+    return box
+  }
+
+  let s = pretend()
+  const first = s.list.state()
+  check('a tracklist starts out loading, with nothing in it', first.status === 'loading' && first.tracks.length === 0 && s.list.state() === first)
+  await s.list.load()
+  check('then shows the tracks in the server order, and tells the screen', s.list.state().status === 'ready' && s.order() === 'abc' && s.notified > 0, s.order())
+
+  s.list.move(0, 2)
+  check('a move shows at once, before the server has answered', s.order() === 'bca' && s.list.state().savingOrder === true && !s.calls.some((call) => call.startsWith('reorder')), show(s.calls))
+  await s.list.settled()
+  check('and is then saved as the whole new order', show(s.calls) === show(['load', 'reorder bca']) && s.list.state().savingOrder === false && s.rows.map((row) => row.songId).join('') === 'bca', show(s.calls))
+
+  s = pretend()
+  await s.list.load()
+  s.list.move(0, 1)
+  s.list.move(1, 2)
+  s.list.move(0, 2)
+  await s.list.settled()
+  check('several quick moves are saved once, as the last order', show(s.calls) === show(['load', `reorder ${s.order()}`]) && s.order() === 'cab', show(s.calls))
+  s.list.move(0, 1)
+  await pause(3)
+  s.list.move(1, 2)
+  check('a move made while a save is on its way waits its turn', s.calls.filter((call) => call.startsWith('reorder')).length === 2 && s.list.state().savingOrder === true, show(s.calls))
+  await s.list.settled()
+  check('and is saved right after, so the newest order wins', s.calls.at(-1) === `reorder ${s.order()}` && s.rows.map((row) => row.songId).join('') === s.order() && s.list.state().savingOrder === false, show(s.calls))
+  const before = s.calls.length
+  s.list.move(1, 1)
+  s.list.move(0, 7)
+  s.list.move(-1, 0)
+  await s.list.settled()
+  check('a move to the same place, or off the list, does nothing', s.calls.length === before && s.list.state().savingOrder === false)
+
+  s = pretend()
+  await s.list.load()
+  s.failing.reorder = true
+  s.list.move(0, 2)
+  await s.list.settled()
+  check(
+    'when the server refuses a new order, the screen says so and shows the real order again',
+    s.order() === 'abc' && s.list.state().problem === 'the order was refused' && s.list.state().savingOrder === false,
+    show(s.list.state()),
+  )
+  s.failing.reorder = false
+  s.list.move(0, 1)
+  check('the message goes away with the next move', s.list.state().problem === null)
+  await s.list.settled()
+
+  // A song that is being added while the order changes.
+  s = pretend()
+  await s.list.load()
+  const adding = s.list.add(async () => {
+    await pause(30)
+    s.rows.push(track('d'))
+    return track('d')
+  })
+  s.list.move(0, 1)
+  check('while a song is being added, a move still shows at once', s.order() === 'bac')
+  await adding
+  await s.list.settled()
+  check('and the saved order includes the new song', s.calls.at(-1) === 'reorder bacd' && s.order() === 'bacd', show(s.calls))
+  await s.list.add(async () => track('d'))
+  check('a song that is already listed is not listed twice', s.order() === 'bacd')
+  let reason = ''
+  await s.list.add(async () => {
+    throw new Error('the upload is gone')
+  }).catch((error) => (reason = error.message))
+  check('a song the server refuses is not listed, and the reason is passed on', reason === 'the upload is gone' && s.order() === 'bacd')
+
+  // Removing.
+  s = pretend()
+  await s.list.load()
+  const removing = s.list.remove('a')
+  s.list.move(1, 2)
+  check('a track stays on screen until the server has really removed it', s.order() === 'acb')
+  await removing
+  await s.list.settled()
+  check('a new order made during a removal leaves the removed track out', show(s.calls) === show(['load', 'remove a', 'reorder cb']) && s.order() === 'cb', show(s.calls))
+  s.failing.remove = true
+  reason = ''
+  await s.list.remove('c').catch((error) => (reason = error.message))
+  check('a removal the server refuses keeps the track and passes the reason on', reason === 'the removal was refused' && s.order() === 'cb')
+
+  s.list.patch('b', { title: 'New name', features: ['Guest'] })
+  const patched = s.list.state().tracks
+  check('a typed title shows on its own track only', patched[1].title === 'New name' && patched[1].features[0] === 'Guest' && patched[0].title === 'Song c')
+
+  s = pretend()
+  s.failing.load = true
+  await s.list.load()
+  check('a tracklist that cannot load says why', s.list.state().status === 'failed' && s.list.state().message === 'no connection')
+  s.failing.load = false
+  const again = s.list.load()
+  check('trying again shows loading', s.list.state().status === 'loading')
+  await again
+  check('and then the tracks', s.list.state().status === 'ready' && s.order() === 'abc')
+}
+
+// --- The songs being added ----------------------------------------------------------
+{
+  const log = []
+  const queue = createTrackQueue(async (file, report, signal) => {
+    log.push(`start ${file.name}`)
+    report('reading')
+    await pause(10)
+    if (file.broken) throw new Error('That file is not an MP3.')
+    report('uploading', file.progress ?? 0.5)
+    await pause(file.slow ?? 10)
+    if (signal.aborted) {
+      log.push(`stopped ${file.name}`)
+      throw new Error('stopped')
+    }
+    report('saving')
+    await pause(5)
+    log.push(`done ${file.name}`)
+  })
+  let notified = 0
+  queue.subscribe(() => (notified += 1))
+  const stages = () => queue.jobs().map((job) => `${job.name}:${job.stage}`).join(' ')
+  const idle = () => new Promise((resolve) => {
+    const look = () => (queue.jobs().every((job) => job.stage === 'failed') ? resolve() : setTimeout(look, 5))
+    look()
+  })
+
+  check('the list of songs being added starts empty', queue.jobs().length === 0 && queue.jobs() === queue.jobs())
+  const bad = { name: 'b.wav', broken: true }
+  queue.add([{ name: 'a.mp3' }, bad, { name: 'c.mp3', progress: 1.7 }])
+  check('picked songs are worked on one at a time, in order', stages() === 'a.mp3:reading b.wav:waiting c.mp3:waiting' && notified > 0, stages())
+  await pause(15)
+  check('the screen is told how far the upload is', queue.jobs()[0].stage === 'uploading' && queue.jobs()[0].progress === 0.5, show(queue.jobs()[0]))
+  await idle()
+  check('a song that is done leaves the list', !stages().includes('a.mp3') && !stages().includes('c.mp3'), stages())
+  check(
+    'a file that fails stays, with its reason, and does not hold up the others',
+    stages() === 'b.wav:failed' && queue.jobs()[0].message === 'That file is not an MP3.' && show(log) === show(['start a.mp3', 'done a.mp3', 'start b.wav', 'start c.mp3', 'done c.mp3']),
+    show(log),
+  )
+
+  bad.broken = false
+  queue.retry(queue.jobs()[0].id)
+  check('Try again puts it back in line', stages() === 'b.wav:reading' && queue.jobs()[0].message === null, stages())
+  await idle()
+  check('and this time it goes through', queue.jobs().length === 0 && log.at(-1) === 'done b.wav', show(log))
+
+  // Taking songs off the list.
+  log.length = 0
+  queue.add([{ name: 'd.mp3', slow: 40 }, { name: 'e.mp3' }, { name: 'f.mp3' }])
+  const [d, e] = queue.jobs()
+  queue.dismiss(e.id)
+  check('a waiting song that is cancelled never starts', stages() === 'd.mp3:reading f.mp3:waiting', stages())
+  await pause(20)
+  queue.dismiss(d.id)
+  check('cancelling the song in progress takes it off the list at once', stages() === 'f.mp3:waiting' || stages().startsWith('f.mp3:'), stages())
+  await idle()
+  check('its work is told to stop, and the next song carries on', show(log) === show(['start d.mp3', 'stopped d.mp3', 'start f.mp3', 'done f.mp3']) && queue.jobs().length === 0, show(log))
+
+  queue.add([{ name: 'g.mp3', progress: 1.7, slow: 30 }])
+  await pause(15)
+  check('progress never shows more than 100%', queue.jobs()[0].progress === 1, show(queue.jobs()[0]))
+  await idle()
+
+  log.length = 0
+  queue.add([{ name: 'h.mp3', slow: 40 }, { name: 'i.mp3' }])
+  await pause(20)
+  queue.stop()
+  check('closing the screen empties the list', queue.jobs().length === 0)
+  await pause(80)
+  check('stops the song in progress, and starts no other', show(log) === show(['start h.mp3', 'stopped h.mp3']), show(log))
+  queue.add([{ name: 'j.mp3' }])
+  await idle()
+  check('the list still works afterwards', log.at(-1) === 'done j.mp3' && queue.jobs().length === 0, show(log))
 }
 
 const failed = results.filter((passed) => !passed).length

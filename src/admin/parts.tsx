@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+import type { SaveState } from '../lib/saver.ts'
 
 // Small pieces shared by the admin screens.
 
@@ -31,6 +33,42 @@ export function Confirm({
           Cancel
         </button>
       </div>
+    </div>
+  )
+}
+
+// Says whether what was typed has reached the server yet.
+export function SaveNote({ state, onRetry }: { state: SaveState; onRetry: () => void }) {
+  if (state.status === 'idle') return null
+  if (state.status === 'error') {
+    return (
+      <span role="alert" className="flex items-center gap-2 text-sm text-red-300">
+        Not saved
+        <button type="button" onClick={onRetry} className="underline underline-offset-4">
+          Try again
+        </button>
+      </span>
+    )
+  }
+  return (
+    <span role="status" className="text-sm text-neutral-400">
+      {state.status === 'saving' ? 'Saving…' : 'Saved'}
+    </span>
+  )
+}
+
+// The two links under a wizard step: back to the step before, on to the next.
+export function StepLinks({ back, next }: { back?: { to: string; label: string }; next: { to: string; label: string } }) {
+  return (
+    <div className="flex items-center gap-3">
+      {back && (
+        <Link to={back.to} className="rounded-full bg-neutral-800 px-5 py-3 text-center text-base font-medium text-neutral-100">
+          {back.label}
+        </Link>
+      )}
+      <Link to={next.to} className="flex-1 rounded-full bg-emerald-500 px-5 py-3 text-center text-base font-bold text-black">
+        {next.label}
+      </Link>
     </div>
   )
 }
