@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthContext.ts'
 import Avatar from '../components/Avatar.tsx'
 import { ErrorNote, PrimaryButton, TextField } from '../components/form.tsx'
+import { messageOf } from '../lib/errors.ts'
 import {
   copyText,
   createInviteLink,
@@ -21,14 +22,10 @@ import {
   type Member,
 } from '../lib/friends.ts'
 import { cairoDate, cairoDateTime, timeLeft } from '../lib/time.ts'
+import { card, Chip, Confirm, dangerButton, quietButton } from './parts.tsx'
 
 // The admin's Friends screen: make invite links, see who joined, make a link
 // for a forgotten password, and remove a friend.
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong. Try again.')
-
-const quietButton = 'rounded-full bg-neutral-800 px-4 py-2 text-sm font-medium text-neutral-100 disabled:opacity-50'
-const dangerButton = 'rounded-full bg-red-500/15 px-4 py-2 text-sm font-medium text-red-200 disabled:opacity-50'
 
 export default function Friends() {
   const { state } = useAuth()
@@ -231,7 +228,7 @@ function InviteForm({ onCreated, onError }: { onCreated: (link: InviteLink) => v
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4 rounded-2xl border border-neutral-800 bg-neutral-900/50 p-4">
+    <form onSubmit={submit} className={`flex flex-col gap-4 ${card}`}>
       <TextField
         label="Who is it for?"
         name="label"
@@ -274,45 +271,6 @@ function InviteForm({ onCreated, onError }: { onCreated: (link: InviteLink) => v
       </PrimaryButton>
     </form>
   )
-}
-
-// A yes / no question shown in place, instead of a pop-up window.
-function Confirm({
-  question,
-  yes,
-  busy,
-  onYes,
-  onNo,
-}: {
-  question: ReactNode
-  yes: string
-  busy: boolean
-  onYes: () => void
-  onNo: () => void
-}) {
-  return (
-    <div role="group" className="flex flex-col gap-3 rounded-xl bg-red-500/10 p-3">
-      <p className="text-sm text-red-100">{question}</p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={onYes} disabled={busy} className="rounded-full bg-red-500 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
-          {busy ? 'One moment…' : yes}
-        </button>
-        <button type="button" onClick={onNo} disabled={busy} className={quietButton}>
-          Cancel
-        </button>
-      </div>
-    </div>
-  )
-}
-
-function Chip({ tone, children }: { tone: 'green' | 'amber' | 'red' | 'grey'; children: ReactNode }) {
-  const tones = {
-    green: 'bg-emerald-500/15 text-emerald-300',
-    amber: 'bg-amber-500/15 text-amber-300',
-    red: 'bg-red-500/15 text-red-300',
-    grey: 'bg-neutral-800 text-neutral-300',
-  }
-  return <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>
 }
 
 function LinkCard({
@@ -471,7 +429,7 @@ function MemberCard({
   }
 
   return (
-    <li className="flex flex-col gap-3 rounded-2xl border border-neutral-800 bg-neutral-900/50 p-4">
+    <li className={`flex flex-col gap-3 ${card}`}>
       <div className="flex items-center gap-3">
         <Avatar emoji={member.avatar_emoji} color={member.avatar_color} />
         <div className="min-w-0 flex-1">

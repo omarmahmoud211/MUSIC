@@ -45,6 +45,16 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    to: '/admin/releases',
+    label: 'Releases',
+    icon: (
+      <Icon>
+        <circle cx="12" cy="12" r="8.5" />
+        <circle cx="12" cy="12" r="2.5" />
+      </Icon>
+    ),
+  },
+  {
     to: '/admin/friends',
     label: 'Friends',
     icon: (

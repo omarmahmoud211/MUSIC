@@ -193,6 +193,12 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
       if (value === '') await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 })
       else await send('Input.insertText', { text: value })
     },
+    // Puts files (full paths on this computer) into a file box, as if picked by hand.
+    async setFiles(selector, files) {
+      const found = await send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(selector)})` })
+      if (!found.result.objectId) throw new Error(`Nothing on the page matches ${selector}`)
+      await send('DOM.setFileInputFiles', { files, objectId: found.result.objectId })
+    },
     // Taps the visible button, link or label with exactly this text. With
     // within, only inside the first element matching that CSS selector whose
     // text contains containing (for example one card in a list).

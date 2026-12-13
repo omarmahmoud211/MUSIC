@@ -2,6 +2,9 @@ import { Link, Route, Routes } from 'react-router'
 import AdminLayout from './AdminLayout.tsx'
 import Dashboard from './Dashboard.tsx'
 import Friends from './Friends.tsx'
+import Basics from './release/Basics.tsx'
+import ReleaseWizard from './release/ReleaseWizard.tsx'
+import Releases from './Releases.tsx'
 
 // Every admin screen. This file and everything it uses is downloaded only when
 // the admin opens the admin panel, so friends never load it.
@@ -10,6 +13,11 @@ export default function AdminRoutes() {
     <Routes>
       <Route element={<AdminLayout />}>
         <Route index element={<Dashboard />} />
+        <Route path="releases" element={<Releases />} />
+        {/* The wizard for one release. Each later step adds its own page under it. */}
+        <Route path="releases/:id" element={<ReleaseWizard />}>
+          <Route index element={<Basics />} />
+        </Route>
         <Route path="friends" element={<Friends />} />
         <Route path="*" element={<NoSuchScreen />} />
       </Route>

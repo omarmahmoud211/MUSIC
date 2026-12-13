@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
 import { isExpired, isUsed, loadFriends } from '../lib/friends.ts'
+import { loadReleases } from '../lib/releases.ts'
 
 // The admin's first screen. Each later step adds its own card here (latest
 // release, next drop, storage used, unread notes). A card shows up only when
@@ -12,23 +13,36 @@ interface FriendCounts {
   waitingLinks: number
 }
 
+interface ReleaseCounts {
+  all: number
+  drafts: number
+}
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`)
+
 export default function Dashboard() {
   const { state } = useAuth()
-  const [counts, setCounts] = useState<FriendCounts | null>(null)
+  const [friends, setFriends] = useState<FriendCounts | null>(null)
+  const [releases, setReleases] = useState<ReleaseCounts | null>(null)
 
   useEffect(() => {
     let cancelled = false
+    // When a card cannot load, it keeps its plain wording. Its own screen explains what is wrong.
+    loadReleases().then(
+      (list) => {
+        if (!cancelled) setReleases({ all: list.length, drafts: list.filter((release) => release.status === 'draft').length })
+      },
+      () => {},
+    )
     loadFriends().then(
       ({ members, links }) => {
         if (cancelled) return
-        setCounts({
+        setFriends({
           friends: members.filter((member) => member.role !== 'admin').length,
           waitingLinks: links.filter((link) => !isUsed(link) && !isExpired(link)).length,
         })
       },
-      () => {
-        // The card simply stays out. The Friends screen explains what is wrong.
-      },
+      () => {},
     )
     return () => {
       cancelled = true
@@ -49,23 +63,33 @@ export default function Dashboard() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Link
-          to="/admin/friends"
-          className="flex flex-col gap-1 rounded-2xl border border-neutral-800 bg-neutral-900/50 p-4 hover:border-neutral-600"
-        >
-          <span className="text-sm text-neutral-400">Friends</span>
-          <span className="text-3xl font-bold">{counts ? counts.friends : '–'}</span>
-          <span className="text-sm text-neutral-400">
-            {!counts
-              ? 'Invite links and who joined'
-              : counts.waitingLinks === 0
-                ? 'No invite links waiting'
-                : counts.waitingLinks === 1
-                  ? '1 link waiting to be used'
-                  : `${counts.waitingLinks} links waiting to be used`}
-          </span>
-        </Link>
+        <Card to="/admin/releases" label="Releases" count={releases?.all}>
+          {!releases
+            ? 'Your singles, EPs and albums'
+            : releases.all === 0
+              ? 'Nothing yet. Start your first one'
+              : releases.drafts === 0
+                ? 'No drafts'
+                : `${plural(releases.drafts, 'draft', 'drafts')} not published yet`}
+        </Card>
+        <Card to="/admin/friends" label="Friends" count={friends?.friends}>
+          {!friends
+            ? 'Invite links and who joined'
+            : friends.waitingLinks === 0
+              ? 'No invite links waiting'
+              : `${plural(friends.waitingLinks, 'link', 'links')} waiting to be used`}
+        </Card>
       </div>
     </div>
+  )
+}
+
+function Card({ to, label, count, children }: { to: string; label: string; count: number | undefined; children: ReactNode }) {
+  return (
+    <Link to={to} className="flex flex-col gap-1 rounded-2xl border border-neutral-800 bg-neutral-900/50 p-4 hover:border-neutral-600">
+      <span className="text-sm text-neutral-400">{label}</span>
+      <span className="text-3xl font-bold">{count ?? '–'}</span>
+      <span className="text-sm text-neutral-400">{children}</span>
+    </Link>
   )
 }

@@ -9,9 +9,11 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "db:types": "supabase gen types typescript --remote --schema public > src/lib/database.types.ts",
+    "logic:check": "node supabase/checks/app_logic.mjs",
     "db:check": "supabase db query --remote --yes -f supabase/checks/access_rules.sql",
     "invite:check": "node --env-file=.env.local supabase/checks/invite_flow.mjs",
     "friends:check": "node --env-file=.env.local supabase/checks/friends_flow.mjs",
+    "releases:check": "node --env-file=.env.local supabase/checks/releases_flow.mjs",
     "screens:check": "node --env-file=.env.local supabase/checks/screens.mjs"
   },
   "dependencies": {

@@ -1,5 +1,6 @@
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import type { Database } from './database.types.ts'
+import { explain, NO_ANSWER, NO_SERVER } from './errors.ts'
 import { supabase } from './supabase.ts'
 
 // What the admin's Friends screen reads and changes. The database decides who
@@ -13,16 +14,6 @@ export const INVITE_DAYS_CHOICES = [1, 7, 30] as const
 export const INVITE_DAYS_DEFAULT = 7
 export const RESET_HOURS = 24
 export const LABEL_MAX = 40
-
-const NO_SERVER = 'This copy of the app was built without its server settings.'
-const NO_ANSWER = 'Could not reach the server. Check your connection and try again.'
-
-// Turns a database error into a sentence for the screen.
-function explain(error: { message: string; code?: string }, doing: string): Error {
-  // PostgREST answers with an empty code when the request never arrived.
-  if (!error.code && /fetch|network|load failed/i.test(error.message)) return new Error(NO_ANSWER)
-  return new Error(`Could not ${doing}. ${error.message}`)
-}
 
 // The address a friend opens to use a link.
 export function linkUrl(code: string): string {
