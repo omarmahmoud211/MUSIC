@@ -1,12 +1,18 @@
 import { Route, Routes } from 'react-router'
+import RequireAdmin from './admin/RequireAdmin.tsx'
 import AuthProvider from './auth/AuthProvider.tsx'
 import RequireMember from './auth/RequireMember.tsx'
+import LazyScreen from './components/LazyScreen.tsx'
+import { lazyScreen } from './lib/lazyScreen.ts'
 import DeepLinkTest from './pages/DeepLinkTest.tsx'
 import Home from './pages/Home.tsx'
 import Join from './pages/Join.tsx'
 import Login from './pages/Login.tsx'
 import NetworkTest from './pages/NetworkTest.tsx'
 import NotFound from './pages/NotFound.tsx'
+
+// The admin panel is downloaded only when the admin opens it.
+const AdminRoutes = lazyScreen(() => import('./admin/AdminRoutes.tsx'))
 
 export default function App() {
   return (
@@ -19,6 +25,18 @@ export default function App() {
             <RequireMember>
               <Home />
             </RequireMember>
+          }
+        />
+
+        {/* The admin only */}
+        <Route
+          path="/admin/*"
+          element={
+            <RequireAdmin>
+              <LazyScreen>
+                <AdminRoutes />
+              </LazyScreen>
+            </RequireAdmin>
           }
         />
 

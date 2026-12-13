@@ -108,6 +108,9 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
       mobile: nextMobile,
     })
   await setSize(width, height, mobile)
+  // Behave like the window in front, and let the page use the clipboard.
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await send('Browser.grantPermissions', { origin: base.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {})
 
   // Runs JavaScript in the page and returns its value.
   async function js(expression) {
@@ -134,6 +137,26 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
   // Careful: pick words that are not already on the page before the change.
   const waitText = (needle, { timeout = 15000, gone = false } = {}) =>
     waitFor(async () => (await text()).includes(needle) !== gone, { timeout })
+
+  // Taps the middle of an element the way a finger or mouse would. finder is
+  // JavaScript that gives the element. It fails when the element is missing
+  // or when something else (a menu bar, a pop-up) lies on top of it.
+  async function tap(finder, description) {
+    let spot = null
+    for (let i = 0; i < 30; i++) {
+      const next = await js(`(() => { const el = ${finder}; if (!el) return null; el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+      if (!next) throw new Error(`The page has no ${description}. It shows: ${await text()}`)
+      // Wait until it has stopped moving (the page may still be scrolling).
+      if (spot && Math.abs(spot.x - next.x) < 1 && Math.abs(spot.y - next.y) < 1) break
+      spot = next
+      await sleep(80)
+    }
+    const reachable = await js(`(() => { const el = ${finder}; const top = document.elementFromPoint(${spot.x}, ${spot.y}); return Boolean(el && top && (el === top || el.contains(top))) })()`)
+    if (!reachable) throw new Error(`Something lies on top of ${description}, so it cannot be tapped.`)
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: spot.x, y: spot.y })
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: spot.x, y: spot.y, button: 'left', clickCount: 1 })
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: spot.x, y: spot.y, button: 'left', clickCount: 1 })
+  }
 
   const page = {
     errors,
@@ -170,19 +193,23 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
       if (value === '') await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 })
       else await send('Input.insertText', { text: value })
     },
-    // Clicks the button or link with exactly this text.
-    async click(label) {
-      const clicked = await js(
-        `(() => { const el = [...document.querySelectorAll('button, a, [role="button"]')].find((item) => item.innerText.trim() === ${JSON.stringify(label)}); if (!el) return false; el.click(); return true })()`,
-      )
-      if (!clicked) throw new Error(`There is no "${label}" button on the page. It shows: ${await text()}`)
+    // Taps the visible button, link or label with exactly this text. With
+    // within, only inside the first element matching that CSS selector whose
+    // text contains containing (for example one card in a list).
+    async click(label, { within, containing = '' } = {}) {
+      const scope = within
+        ? `[...document.querySelectorAll(${JSON.stringify(within)})].find((box) => box.innerText.includes(${JSON.stringify(containing)}))`
+        : 'document'
+      const finder = `(() => { const scope = ${scope}; if (!scope) return null; return [...scope.querySelectorAll('button, a, [role="button"], label')].find((item) => item.getClientRects().length > 0 && item.innerText.trim() === ${JSON.stringify(label)}) ?? null })()`
+      await tap(finder, `the "${label}" button${within ? ` in "${containing}"` : ''}`)
     },
-    // Clicks the first thing that matches a CSS selector.
+    // Taps the first visible thing that matches a CSS selector.
     async clickSelector(selector) {
-      const clicked = await js(
-        `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true })()`,
-      )
-      if (!clicked) throw new Error(`Nothing on the page matches ${selector}`)
+      await tap(`document.querySelector(${JSON.stringify(selector)})`, selector)
+    },
+    // True when a visible button, link or label with exactly this text is on the page.
+    has(label) {
+      return js(`[...document.querySelectorAll('button, a, [role="button"], label')].some((item) => item.getClientRects().length > 0 && item.innerText.trim() === ${JSON.stringify(label)})`)
     },
     // Saves a picture of the page when SHOTS_DIR is set.
     async shot(name) {

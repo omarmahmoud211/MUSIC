@@ -11,7 +11,8 @@
     "db:types": "supabase gen types typescript --remote --schema public > src/lib/database.types.ts",
     "db:check": "supabase db query --remote --yes -f supabase/checks/access_rules.sql",
     "invite:check": "node --env-file=.env.local supabase/checks/invite_flow.mjs",
-    "screens:check": "node supabase/checks/auth_screens.mjs"
+    "friends:check": "node --env-file=.env.local supabase/checks/friends_flow.mjs",
+    "screens:check": "node --env-file=.env.local supabase/checks/screens.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

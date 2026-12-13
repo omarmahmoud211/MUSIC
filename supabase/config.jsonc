@@ -503,6 +503,12 @@
       "verify_jwt": false,
       "import_map": "./functions/redeem-invite/deno.json",
       "entrypoint": "./functions/redeem-invite/index.ts"
+    },
+    "remove-friend": {
+      "enabled": true,
+      "verify_jwt": true,
+      "import_map": "./functions/remove-friend/deno.json",
+      "entrypoint": "./functions/remove-friend/index.ts"
     }
   }
 }

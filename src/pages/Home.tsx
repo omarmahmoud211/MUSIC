@@ -1,8 +1,9 @@
 import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
+import Avatar from '../components/Avatar.tsx'
 
-// Placeholder until step 1.6 builds the real Home. It shows who is logged in
-// and lets them log out.
+// Placeholder until step 1.6 builds the real Home. It shows who is logged in,
+// lets them log out, and gives the admin a way into the admin panel.
 export default function Home() {
   const { state, signOut } = useAuth()
   if (state.status !== 'signed-in') return null
@@ -13,13 +14,7 @@ export default function Home() {
       <h1 className="text-5xl font-bold tracking-[0.3em]">MUSIC</h1>
 
       <div className="flex flex-col items-center gap-2">
-        <span
-          className="flex h-20 w-20 items-center justify-center rounded-full text-4xl"
-          style={{ backgroundColor: profile.avatar_color }}
-          aria-hidden="true"
-        >
-          {profile.avatar_emoji}
-        </span>
+        <Avatar emoji={profile.avatar_emoji} color={profile.avatar_color} size="lg" />
         <p className="text-xl font-semibold" dir="auto">
           {profile.display_name}
         </p>
@@ -34,6 +29,12 @@ export default function Home() {
       <p className="rounded-full bg-emerald-500/15 px-4 py-2 text-emerald-300">
         You are in. Releases will show up here soon.
       </p>
+
+      {profile.role === 'admin' && (
+        <Link to="/admin" className="w-full rounded-full bg-emerald-500 px-5 py-3 text-base font-bold text-black">
+          Open the admin panel
+        </Link>
+      )}
 
       <div className="flex flex-col items-center gap-3 text-sm">
         <button

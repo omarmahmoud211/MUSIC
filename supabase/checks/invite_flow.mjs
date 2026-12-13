@@ -11,7 +11,7 @@
 // Run it from the project folder:   npm run invite:check
 // It needs the Supabase CLI to be logged in (it creates the test links with it).
 
-import { createClient } from '@supabase/supabase-js'
+import { newClient, redeem, reporter, url } from './lib/api.mjs'
 import {
   EMAIL_DOMAIN,
   makeLink,
@@ -21,13 +21,6 @@ import {
   throwawayUsername,
 } from './lib/sql.mjs'
 
-const url = process.env.VITE_SUPABASE_URL
-const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY
-if (!url || !key) {
-  console.error('Missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY (they live in .env.local).')
-  process.exit(1)
-}
-
 const USERNAME = throwawayUsername()
 const EMAIL = `${USERNAME}@${EMAIL_DOMAIN}`
 const SIGNUP_EMAIL = `${throwawayUsername()}@${EMAIL_DOMAIN}`
@@ -35,24 +28,7 @@ const firstPassword = throwawayPassword()
 const secondPassword = throwawayPassword()
 const mine = { usernames: [USERNAME], emails: [SIGNUP_EMAIL] }
 
-const results = []
-function check(name, passed, detail = '') {
-  results.push({ name, passed })
-  console.log(`${passed ? 'ok  ' : 'FAIL'} ${name}${passed || !detail ? '' : `  ->  ${detail}`}`)
-}
-
-// A fresh client that keeps nothing between runs, like a browser with no saved login.
-const newClient = () => createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
-
-async function redeem(client, body) {
-  const { data, error } = await client.functions.invoke('redeem-invite', { body })
-  if (!error) return { status: 200, body: data }
-  const response = error.context
-  if (response && typeof response.json === 'function') {
-    return { status: response.status, body: await response.json().catch(() => null) }
-  }
-  return { status: 0, body: { error: String(error.message ?? error) } }
-}
+const { check, finish } = reporter()
 
 try {
   removeCheckData(mine)
@@ -176,6 +152,4 @@ try {
   }
 }
 
-const failed = results.filter((result) => !result.passed).length
-console.log(`\n${results.length - failed} of ${results.length} checks passed`)
-process.exit(failed ? 1 : 0)
+finish()
