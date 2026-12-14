@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens, the rules and the stats. No server is contacted
+// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens, the rules, the stats and the drop-off map. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -61,6 +61,7 @@ import { plural } from '../../src/lib/words.ts'
 import { clock } from '../../src/player/clock.ts'
 import { ruleExample, ruleProblem, RULES, SHUFFLE_LOCK, stepped, typedNumber } from '../../src/lib/rulesInfo.ts'
 import { barShare, finishRate, listenedFor, peopleOf, pilesBy, rateText, timeAgo, totalsOf } from '../../src/lib/statsInfo.ts'
+import { clockAt, dropoffSummary, filled, hundred, outline, partAt, sideNumbers, stopsOf, stretches, worstStop } from '../../src/lib/dropoff.ts'
 import { createListens, SEND_TRIES } from '../../src/player/listens.ts'
 import { CANNOT_PLAY, createPlayer, NOT_AVAILABLE } from '../../src/player/player.ts'
 import { following, nextRepeat, playOrder, preceding, upNext } from '../../src/player/queue.ts'
@@ -1617,6 +1618,32 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   const now = Date.parse('2026-12-14T12:00:00Z')
   check('how long ago: minutes, hours, days', timeAgo('2026-12-14T11:59:30Z', now) === 'just now' && timeAgo('2026-12-14T11:15:00Z', now) === '45 min ago' && timeAgo('2026-12-14T11:00:00Z', now) === '1 hour ago' && timeAgo('2026-12-14T02:00:00Z', now) === '10 hours ago' && timeAgo('2026-12-13T10:00:00Z', now) === 'yesterday' && timeAgo('2026-12-10T12:00:00Z', now) === '4 days ago')
   check('more than 30 days back is left to the date', timeAgo('2026-11-01T12:00:00Z', now) === null && timeAgo('2026-11-14T12:00:00Z', now) === '30 days ago')
+}
+
+// ---------------------------------------------------------------------------
+// The drop-off map (step 2.4): from the numbers to the drawing and the words.
+{
+  const show = (value) => JSON.stringify(value)
+  const flat = (value) => new Array(100).fill(value)
+  check('a map always has exactly 100 whole numbers, none below zero', hundred([3, 2.4, -1, 'x', null]).length === 100 && show(hundred([3, 2.4, -1, 'x', null]).slice(0, 6)) === show([3, 2, 0, 0, 0, 0]) && hundred(null).every((value) => value === 0) && hundred(new Array(150).fill(1)).length === 100)
+  check('a part is named by the moment it begins at', clockAt(0, 180_000) === '0:00' && clockAt(40, 180_000) === '1:12' && clockAt(100, 180_000) === '3:00' && clockAt(50, 75_500) === '0:37' && clockAt(140, 180_000) === '3:00')
+  check('or by its percent when the length of the song is unknown', clockAt(40, 0) === '40%' && clockAt(100, 0) === '100%')
+  check('the numbers along the side are round and reach the highest value', show(sideNumbers(0)) === show([0, 1]) && show(sideNumbers(3)) === show([0, 1, 2, 3]) && show(sideNumbers(7)) === show([0, 2, 4, 6, 8]) && show(sideNumbers(12)) === show([0, 5, 10, 15]) && show(sideNumbers(41)) === show([0, 20, 40, 60]) && show(sideNumbers(130)) === show([0, 50, 100, 150]))
+  check('there are never more than five of them', [1, 2, 3, 4, 5, 9, 10, 11, 19, 20, 21, 99, 100, 101, 999, 1000, 12345].every((highest) => { const side = sideNumbers(highest); return side.length >= 2 && side.length <= 5 && side.at(-1) >= highest }))
+  const steps = [...new Array(40).fill(2), ...new Array(60).fill(1)]
+  check('the outline is one flat step per part, as high as the part was heard', outline(steps, 2, 50).startsWith('M0 0H1H2') && outline(steps, 2, 50).includes('H40V25H41') && outline(steps, 2, 50).endsWith('H100') && outline(flat(0), 1, 50).startsWith('M0 50H1'))
+  check('a value above the top of the chart is drawn at the top', outline(flat(9), 3, 50).startsWith('M0 0H1'))
+  check('the filled shape is the outline closed along the bottom', filled(steps, 2, 50) === `${outline(steps, 2, 50)}V50H0Z`)
+  check('a spot across the chart falls in one of its 100 parts', partAt(0, 200) === 0 && partAt(100, 200) === 50 && partAt(199.9, 200) === 99 && partAt(200, 200) === 99 && partAt(-5, 200) === 0 && partAt(900, 200) === 99 && partAt(10, 0) === 0)
+  const exits = hundred([0, 0, 0, 0, 0, 1, ...new Array(34).fill(0), 2, 0, 0, 2])
+  check('the stops are listed in song order', show(stopsOf(exits)) === show([{ part: 5, count: 1 }, { part: 40, count: 2 }, { part: 43, count: 2 }]) && stopsOf(flat(0)).length === 0)
+  check('the worst stop is where most listens stopped, the earliest on a tie', show(worstStop(exits)) === show({ part: 40, count: 2 }) && worstStop(flat(0)) === null)
+  const table = stretches({ heard: steps, exits })
+  check('the table has ten stretches of 10%', table.length === 10 && show(table[0]) === show({ from: 0, to: 10, heard: 2, stops: 1 }) && show(table[4]) === show({ from: 40, to: 50, heard: 1, stops: 4 }) && show(table[9]) === show({ from: 90, to: 100, heard: 1, stops: 0 }))
+  check('an average is given to one decimal', stretches({ heard: [1, 2, 2, ...new Array(97).fill(0)], exits: flat(0) })[0].heard === 0.5)
+  check('the summary says how the listens ended, and where most stopped', dropoffSummary({ heard: steps, exits, listens: 8, finished: 3 }, 180_000) === '8 listens. 3 played to the end, 5 stopped before it. Most stops, 2, were around 1:12.')
+  check('it names no worst place when every stop stands alone', dropoffSummary({ heard: steps, exits: hundred([0, 1, 0, 1]), listens: 3, finished: 1 }, 180_000) === '3 listens. 1 played to the end, 2 stopped before it.')
+  check('and is short when all played through, or nobody started', dropoffSummary({ heard: flat(2), exits: flat(0), listens: 2, finished: 2 }, 180_000) === '2 listens. All of them played to the end.' && dropoffSummary({ heard: flat(1), exits: flat(0), listens: 1, finished: 1 }, 180_000) === '1 listen. It played to the end.' && dropoffSummary({ heard: flat(0), exits: flat(0), listens: 0, finished: 0 }, 180_000) === 'Nobody has started this song yet.')
 }
 
 const failed = results.filter((passed) => !passed).length

@@ -562,6 +562,15 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      listen_dropoff: {
+        Args: { p_release_id: string; p_song_id: string }
+        Returns: {
+          exits: number[]
+          finished: number
+          heard: number[]
+          listens: number
+        }[]
+      }
       listen_stats: {
         Args: { p_release_id?: string }
         Returns: {

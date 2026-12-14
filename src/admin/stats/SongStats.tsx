@@ -1,17 +1,19 @@
 import { Link, useParams } from 'react-router'
+import type { Dropoff } from '../../lib/dropoff.ts'
 import type { Member } from '../../lib/friends.ts'
 import { loadRelease, type Release } from '../../lib/releases.ts'
-import { loadGetters, loadListenStats } from '../../lib/stats.ts'
+import { loadDropoff, loadGetters, loadListenStats } from '../../lib/stats.ts'
 import { listenedFor, peopleOf, rateText, totalsOf, type ListenRow } from '../../lib/statsInfo.ts'
 import { loadTracks, type Track } from '../../lib/trackRead.ts'
 import { plural } from '../../lib/words.ts'
 import { card } from '../parts.tsx'
 import { useNow } from '../useNow.ts'
+import DropoffMap from './DropoffMap.tsx'
 import { BackLink, BarLegend, Person, PlaysBar, Tile, Tiles, Waiting } from './parts.tsx'
 import { ago, useLoaded } from './tools.ts'
 
-// The numbers of one song on one release: its totals, and what each friend
-// did with it.
+// The numbers of one song on one release: its totals, its drop-off map, and
+// what each friend did with it.
 
 interface Loaded {
   release: Release
@@ -20,16 +22,17 @@ interface Loaded {
   number: number
   of: number
   rows: ListenRow[]
+  dropoff: Dropoff
   getters: Member[]
 }
 
 async function load(releaseId: string, songId: string): Promise<Loaded | null> {
   const release = await loadRelease(releaseId)
   if (!release) return null
-  const [tracks, rows, getters] = await Promise.all([loadTracks(releaseId), loadListenStats(releaseId), loadGetters(release)])
+  const [tracks, rows, getters, dropoff] = await Promise.all([loadTracks(releaseId), loadListenStats(releaseId), loadGetters(release), loadDropoff(releaseId, songId)])
   const at = tracks.findIndex((track) => track.songId === songId)
   if (at < 0) return null
-  return { release, track: tracks[at], number: at + 1, of: tracks.length, rows: rows.filter((row) => row.songId === songId), getters }
+  return { release, track: tracks[at], number: at + 1, of: tracks.length, rows: rows.filter((row) => row.songId === songId), dropoff, getters }
 }
 
 export default function SongStats() {
@@ -48,7 +51,7 @@ export default function SongStats() {
     )
   }
 
-  const { release, track, number, of, rows, getters } = loaded.value
+  const { release, track, number, of, rows, dropoff, getters } = loaded.value
   const title = track.title.trim()
   const releaseTitle = release.title.trim() || 'Untitled release'
   const totals = totalsOf(rows)
@@ -89,6 +92,8 @@ export default function SongStats() {
           {totals.lastAt && ` Last listen ${ago(totals.lastAt, now)}.`}
         </p>
       )}
+
+      <DropoffMap map={dropoff} durationMs={track.durationMs} />
 
       <section aria-labelledby="stats-friends" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

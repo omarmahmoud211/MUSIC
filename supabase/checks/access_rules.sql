@@ -1032,6 +1032,71 @@ update public.song_totals set plays = 2, full_listens = 2 where user_id = '00000
 update public.song_totals set plays = 1, full_listens = 1 where user_id = '00000000-0000-4000-a000-000000000002' and song_id = '00000000-0000-4000-c000-000000000002';
 
 -- ---------------------------------------------------------------------------
+-- 3j. The numbers for the drop-off map (step 2.4)
+-- ---------------------------------------------------------------------------
+-- Song 1 on release 1 still has its four listens from above: three finished,
+-- one still going, each with every part heard once.
+
+-- What one map says: how often six of its parts were heard, three of its
+-- exits with their sum, and the listens and the finished ones.
+create function pg_temp.map_of(p_release integer, p_song integer)
+returns text
+language sql
+as $f$
+  select format(
+    $q$select heard[1] || '/' || heard[5] || '/' || heard[6] || '/' || heard[40] || '/' || heard[41] || '/' || heard[100] || ' of ' || cardinality(heard)
+         || ', exits ' || exits[6] || '/' || exits[41] || '/' || exits[100] || ' sum ' || (select sum(x) from unnest(exits) as x) || ' of ' || cardinality(exits)
+         || ', listens ' || listens || '/' || finished
+       from public.listen_dropoff(%L, %L)$q$,
+    '00000000-0000-4000-b000-' || lpad(p_release::text, 12, '0'),
+    '00000000-0000-4000-c000-' || lpad(p_song::text, 12, '0')
+  );
+$f$;
+
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('visitor is refused the drop-off map', null::uuid, pg_temp.map_of(1, 1), 'ERROR 42501'),
+  ('an account without a profile is refused it', '00000000-0000-4000-a000-000000000004'::uuid, pg_temp.map_of(1, 1), 'ERROR 42501'),
+  ('a friend is refused it, also for a song they have heard', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.map_of(1, 1), 'ERROR 42501'),
+  ('the admin gets the map: every part heard four times, no exits, a listen that is still going is not an exit', '00000000-0000-4000-a000-000000000001'::uuid,
+   pg_temp.map_of(1, 1), '4/4/4/4/4/4 of 100, exits 0/0/0 sum 0 of 100, listens 4/3'),
+  ('a song nobody started gives a map of zeros', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select (select sum(x) from unnest(heard) as x) || '/' || cardinality(heard) || '/' || (select sum(x) from unnest(exits) as x) || '/' || cardinality(exits) || '/' || listens || '/' || finished
+     from public.listen_dropoff('00000000-0000-4000-b000-000000000004', '00000000-0000-4000-c000-000000000004')$$, '0/100/0/100/0/0'),
+  ('a song asked under a release it is not on gives a map of zeros', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select (select sum(x) from unnest(heard) as x) || '/' || listens from public.listen_dropoff('00000000-0000-4000-b000-000000000001', '00000000-0000-4000-c000-000000000002')$$, '0/0')
+) as t (n, u, s, e);
+
+-- More listens of the song, written the way report_listen would have left
+-- them: a skip 40% in, the app closed at the same place after hearing that
+-- stretch twice, one that went silent five minutes ago 5% in, one closed at
+-- the very end, and the admin's own skip.
+insert into public.listen_sessions (id, user_id, song_id, version_id, release_id, heard_ms, buckets, exit_ms, end_reason, last_report_at) values
+  ('00000000-0000-4000-f000-000000000021', '00000000-0000-4000-a000-000000000002', '00000000-0000-4000-c000-000000000001', '00000000-0000-4000-d000-000000000001', '00000000-0000-4000-b000-000000000001',
+   10000, array_fill(1::smallint, array[40]) || array_fill(0::smallint, array[60]), 72000, 'skipped', now()),
+  ('00000000-0000-4000-f000-000000000022', '00000000-0000-4000-a000-000000000003', '00000000-0000-4000-c000-000000000001', '00000000-0000-4000-d000-000000000001', '00000000-0000-4000-b000-000000000001',
+   10000, array_fill(2::smallint, array[40]) || array_fill(0::smallint, array[60]), 73799, 'closed', now()),
+  ('00000000-0000-4000-f000-000000000023', '00000000-0000-4000-a000-000000000002', '00000000-0000-4000-c000-000000000001', '00000000-0000-4000-d000-000000000001', '00000000-0000-4000-b000-000000000001',
+   9000, array_fill(1::smallint, array[5]) || array_fill(0::smallint, array[95]), 9000, null, now() - interval '5 minutes'),
+  ('00000000-0000-4000-f000-000000000024', '00000000-0000-4000-a000-000000000002', '00000000-0000-4000-c000-000000000001', '00000000-0000-4000-d000-000000000001', '00000000-0000-4000-b000-000000000001',
+   0, array_fill(0::smallint, array[100]), 180000, 'closed', now()),
+  ('00000000-0000-4000-f000-000000000025', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-c000-000000000001', '00000000-0000-4000-d000-000000000001', '00000000-0000-4000-b000-000000000001',
+   10000, array_fill(9::smallint, array[100]), 90000, 'skipped', now());
+
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('parts add up over every friend''s listens, and each stop is marked in the part it happened in', '00000000-0000-4000-a000-000000000001'::uuid,
+   pg_temp.map_of(1, 1), '8/8/7/7/4/4 of 100, exits 1/2/1 sum 4 of 100, listens 8/3'),
+  ('the admin''s own listen is in neither', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select max(x) from public.listen_dropoff('00000000-0000-4000-b000-000000000001', '00000000-0000-4000-c000-000000000001'), unnest(heard) as x$$, '8'),
+  ('a friend still cannot read it', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.map_of(1, 1), 'ERROR 42501')
+) as t (n, u, s, e);
+
+-- Those extra listens go again.
+delete from public.listen_sessions where id::text like '00000000-0000-4000-f000-00000000002%';
+delete from public.song_totals where user_id = '00000000-0000-4000-a000-000000000001';
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

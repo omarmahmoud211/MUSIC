@@ -1,3 +1,4 @@
+import { hundred, type Dropoff } from './dropoff.ts'
 import { explain, NO_SERVER } from './errors.ts'
 import type { Member } from './friends.ts'
 import type { Release } from './releaseInfo.ts'
@@ -26,6 +27,16 @@ export async function loadListenStats(releaseId?: string): Promise<ListenRow[]> 
     firstAt: row.first_at,
     lastAt: row.last_at,
   }))
+}
+
+// The drop-off map of one song on one release: how often each 1% of it was
+// heard by friends, and where their listens stopped.
+export async function loadDropoff(releaseId: string, songId: string): Promise<Dropoff> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.rpc('listen_dropoff', { p_release_id: releaseId, p_song_id: songId })
+  if (error) throw explain(error, 'load the drop-off map')
+  const row = data.at(0)
+  return { heard: hundred(row?.heard), exits: hundred(row?.exits), listens: row?.listens ?? 0, finished: row?.finished ?? 0 }
 }
 
 // Your friends: everyone with an account except you, oldest first.
