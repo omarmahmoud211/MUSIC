@@ -120,7 +120,8 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
       // Says where the failing script came from, to tell the app's own code
       // from a script the browser added to the page by itself.
       const from = details.url || details.stackTrace?.callFrames?.[0]?.url || `script ${details.scriptId ?? '?'} with no address`
-      errors.push(`${details.exception?.description ?? details.text} (in ${from})`)
+      // A browser add-on that trips over itself says nothing about the app.
+      if (!from.startsWith('chrome-extension://')) errors.push(`${details.exception?.description ?? details.text} (in ${from})`)
     } else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
       errors.push(`console.error: ${message.params.args.map((arg) => arg.value ?? arg.description ?? '').join(' ')}`)
     }
