@@ -14,6 +14,59 @@ export type Database = {
   }
   public: {
     Tables: {
+      activity: {
+        Row: {
+          created_at: string
+          data: NonNullable<Json>
+          id: string
+          release_id: string | null
+          song_id: string | null
+          type: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          data?: NonNullable<Json>
+          id?: string
+          release_id?: string | null
+          song_id?: string | null
+          type: string
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          data?: NonNullable<Json>
+          id?: string
+          release_id?: string | null
+          song_id?: string | null
+          type?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "activity_release_id_fkey"
+            columns: ["release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "activity_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "activity_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       badges: {
         Row: {
           created_at: string
@@ -838,6 +891,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      activity_feed: {
+        Args: { p_limit?: number }
+        Returns: {
+          created_at: string
+          data: Json
+          id: string
+          release_id: string
+          type: string
+          user_id: string
+        }[]
+      }
       add_deluxe_track: {
         Args: {
           p_available_at?: string

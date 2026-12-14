@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import { useAuth } from '../auth/AuthContext.ts'
+import { setListener } from '../friends/listening.ts'
 import BadgeReveal from '../badges/BadgeReveal.tsx'
 import { badgeWatch } from '../badges/watch.ts'
 import UnlockReveal from '../extras/UnlockReveal.tsx'
@@ -31,6 +32,12 @@ export default function StageHost() {
   // numbers are the friends'.
   const friend = state.status === 'signed-in' && state.profile.role !== 'admin' ? state.profile : null
   const person = friend?.id ?? null
+  // Everybody, the artist too, says what they are playing (see listening.ts).
+  const member = state.status === 'signed-in' ? state.profile.id : null
+  useEffect(() => {
+    setListener(member)
+    return () => setListener(null)
+  }, [member])
   const current = useStore(stage.store, (all) => all.current)
   const up = useStore(overlays, (count) => count)
   const [hidden, setHidden] = useState(() => document.hidden)

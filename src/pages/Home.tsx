@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
+import { ActivityFeed, ListeningStrip } from '../friends/HomeFriends.tsx'
 import { SmallCountdown } from '../components/Countdown.tsx'
 import Cover from '../components/Cover.tsx'
 import InstallReminder from '../components/InstallReminder.tsx'
@@ -69,6 +70,7 @@ export default function Home() {
   }, [dropped])
 
   const releases = loaded.status === 'ready' ? loaded.releases : []
+  const titleOf = (releaseId: string) => releases.find((release) => release.id === releaseId)?.title ?? null
   const covers = useMediaLinks([...releases.map((release) => release.coverPath), ...coming.map((release) => release.coverBlurPath)])
   const newest = releases.at(0)
   const newestId = newest?.id
@@ -183,6 +185,8 @@ export default function Home() {
           </section>
         )}
 
+        {loaded.status === 'ready' && <ListeningStrip titleOf={titleOf} />}
+
         {/* With one release the big one above is the whole list. */}
         {releases.length > 1 && (
           <section aria-labelledby="all-heading" className="flex flex-col gap-4">
@@ -208,6 +212,8 @@ export default function Home() {
             </ul>
           </section>
         )}
+
+        {loaded.status === 'ready' && <ActivityFeed titleOf={titleOf} />}
       </main>
     </Shell>
   )
