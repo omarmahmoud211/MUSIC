@@ -52,6 +52,11 @@
   --on-accent: #000000;
 }
 
+/* Inter has no Arabic letters, so Arabic falls through to IBM Plex Sans Arabic. */
+@theme {
+  --font-sans: 'Inter Variable', 'IBM Plex Sans Arabic', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
 /* Names for them in class names: bg-page, text-ink, text-muted, bg-accent... */
 @theme inline {
   --color-page: var(--page);

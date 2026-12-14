@@ -123,3 +123,12 @@ export function CloseIcon({ size }: Props) {
     </Lines>
   )
 }
+
+export function LyricsIcon({ size }: Props) {
+  return (
+    <Lines size={size}>
+      <path d="M5 5.500h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.500L8 21v-3.500H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z" />
+      <path d="M7.500 10h9M7.500 13.500h5.500" />
+    </Lines>
+  )
+}

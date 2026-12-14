@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue, the release themes and the player. No server is contacted
+// tracklist, the upload queue, the release themes, the player and the lyrics. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -10,6 +10,32 @@ import { readFileSync } from 'node:fs'
 import { analyzeAudio, ANALYSIS_VERSION, BAND_COUNT, createFft, encodeAnalysis, FRAMES_PER_SECOND, parseAnalysis, PEAK_COUNT } from '../../src/lib/analysis.ts'
 import { blurPixels } from '../../src/lib/blur.ts'
 import { chroma, distance, hexToRgb, isHex, labToRgb, rgbToLab, toHex } from '../../src/lib/color.ts'
+import {
+  clearFrom,
+  clearTime,
+  directionOf,
+  fromPlain,
+  isLrc,
+  isSynced,
+  lastTimed,
+  lineAt,
+  lrcStamp,
+  LYRIC_LINE_MAX,
+  LYRIC_LINES_MAX,
+  mergeText,
+  nextToTime,
+  nudge,
+  NUDGE_SECONDS,
+  outOfOrder,
+  parseLrc,
+  parseLyrics,
+  setTime,
+  shiftAll,
+  stamp,
+  timingProgress,
+  toLrc,
+  toPlain,
+} from '../../src/lib/lyrics.ts'
 import { inspectMp3 } from '../../src/lib/mp3.ts'
 import { extractPalette, PALETTE_SIZE } from '../../src/lib/palette.ts'
 import { allSaved, createSaver } from '../../src/lib/saver.ts'
@@ -1108,6 +1134,60 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
     sound.sounds()
     check('the play button then starts it', state().status === 'playing' && sound.plays === 2)
   }
+}
+
+// ---------------------------------------------------------------------------
+// Lyrics (step 1.8): lines, their times, the timing tool's moves and LRC files.
+{
+  const show = (value) => JSON.stringify(value)
+  const texts = (lines) => lines.map((line) => line.text)
+  const times = (lines) => lines.map((line) => line.t)
+
+  const pasted = fromPlain('  First line  \r\nSecond   line\n\n\n\nA new verse\nآخر سطر\n\n')
+  check('pasted words become lines, tidied: one gap between verses, none at the ends', show(texts(pasted)) === show(['First line', 'Second line', '', 'A new verse', 'آخر سطر']) && times(pasted).every((t) => t === null), show(pasted))
+  check('the words come back out as they went in', toPlain(pasted) === 'First line\nSecond line\n\nA new verse\nآخر سطر')
+  check('nothing typed gives no lines', fromPlain('   \n \n').length === 0 && fromPlain('').length === 0)
+  check('a very long paste is cut to the limits', fromPlain(Array.from({ length: 900 }, (_, n) => `line ${n}`).join('\n')).length === LYRIC_LINES_MAX && fromPlain('x'.repeat(900))[0].text.length === LYRIC_LINE_MAX)
+
+  check('saved lyrics are read back, and anything that is not a line is left out', show(parseLyrics([{ t: 1.234, text: 'a' }, { t: null, text: 'b' }, { text: 'c' }, { t: -4, text: 'd' }, { t: 'x', text: 'e' }, 'f', null, { t: 3 }])) === show([{ t: 1.23, text: 'a' }, { t: null, text: 'b' }, { t: null, text: 'c' }, { t: null, text: 'd' }, { t: null, text: 'e' }]) && parseLyrics(null).length === 0 && parseLyrics({ t: 1, text: 'a' }).length === 0)
+
+  check('the next line to tap is the first with words and no time', nextToTime(pasted) === 0 && lastTimed(pasted) === -1)
+  let timed = setTime(pasted, 0, 4.567)
+  timed = setTime(timed, 1, 8.2)
+  check('a tap gives a line its time, to a hundredth of a second', show(times(timed)) === show([4.57, 8.2, null, null, null]) && times(pasted)[0] === null)
+  check('the gap between verses is skipped: the next line to tap is the new verse', nextToTime(timed) === 3 && lastTimed(timed) === 1)
+  check('how far the timing is, counted in lines with words', show(timingProgress(timed)) === show({ lines: 4, timed: 2 }) && !isSynced(timed))
+  const undone = clearTime(timed, lastTimed(timed))
+  check('undo takes the last tap back', show(times(undone)) === show([4.57, null, null, null, null]) && nextToTime(undone) === 1)
+  timed = setTime(setTime(timed, 3, 15), 4, 19.5)
+  check('with every line with words timed, the lyrics can move with the song', isSynced(timed) && nextToTime(timed) === -1 && lastTimed(timed) === 4 && !isSynced([]) && !isSynced(fromPlain('\n')))
+
+  check('a nudge moves one line a tenth of a second', show(times(nudge(timed, 1, NUDGE_SECONDS))) === show([4.57, 8.3, null, 15, 19.5]) && show(times(nudge(timed, 1, -NUDGE_SECONDS))) === show([4.57, 8.1, null, 15, 19.5]))
+  check('a line without a time cannot be nudged, and no line goes before the start', nudge(timed, 2, 1)[2].t === null && nudge(setTime(timed, 0, 0.05), 0, -NUDGE_SECONDS)[0].t === 0)
+  check('shifting moves every timed line by the same amount', show(times(shiftAll(timed, -0.5))) === show([4.07, 7.7, null, 14.5, 19]) && show(times(shiftAll(timed, -100))) === show([0, 0, null, 0, 0]))
+  check('timing again from a line takes the times away from there on', show(times(clearFrom(timed, 3))) === show([4.57, 8.2, null, null, null]) && nextToTime(clearFrom(timed, 3)) === 3)
+  check('lines that start before the line above them are pointed out', show(outOfOrder(setTime(timed, 3, 6))) === '[3]' && outOfOrder(timed).length === 0)
+
+  check('the line being sung is the last one that has started', lineAt(timed, 0) === -1 && lineAt(timed, 4.57) === 0 && lineAt(timed, 8.19) === 0 && lineAt(timed, 8.2) === 1 && lineAt(timed, 17) === 3 && lineAt(timed, 999) === 4)
+  check('a gap with a time of its own switches the highlight off', lineAt([{ t: 1, text: 'a' }, { t: 5, text: '' }, { t: 9, text: 'b' }], 6) === -1 && lineAt([{ t: 1, text: 'a' }, { t: 5, text: '' }, { t: 9, text: 'b' }], 9) === 2)
+  check('lyrics without times have no line being sung', lineAt(pasted, 50) === -1)
+
+  const edited = mergeText(timed, 'First line\nSecond line, changed\nAn extra line\n\nA new verse\nآخر سطر')
+  check('after the words are edited, lines that are still there keep their times', show(edited) === show([{ t: 4.57, text: 'First line' }, { t: null, text: 'Second line, changed' }, { t: null, text: 'An extra line' }, { t: null, text: '' }, { t: 15, text: 'A new verse' }, { t: 19.5, text: 'آخر سطر' }]), show(edited))
+  check('a line whose words are corrected keeps its time', show(times(mergeText(timed, 'First line\nSecond lime\n\nA new verse\nآخر السطر'))) === show([4.57, 8.2, null, 15, 19.5]) && show(times(mergeText(timed, 'First line\n\n\nA new verse\nآخر سطر'))) === show([4.57, null, 15, 19.5]))
+  check('taking a line out keeps the rest', show(times(mergeText(timed, 'First line\n\nA new verse\nآخر سطر'))) === show([4.57, null, 15, 19.5]) && mergeText(timed, '').length === 0)
+  check('a line sung twice keeps both of its times', show(times(mergeText([{ t: 1, text: 'hey' }, { t: 2, text: 'ho' }, { t: 3, text: 'hey' }], 'hey\nho\nhey'))) === '[1,2,3]')
+
+  const lrc = ['\uFEFF[ar:Somebody]', '[ti:A song]', '[00:12.50]First line', '[00:17.5]Second line', '[00:21]', '[01:02.345] Third <01:03.00>with <01:04.00>word times', '[00:30.00][01:10.00]Sung twice', 'no time here', '[02:00.00]'].join('\r\n')
+  const read = parseLrc(lrc)
+  check('an LRC file is read: times, a gap, a line sung twice, in the order of the song', show(read) === show([{ t: 12.5, text: 'First line' }, { t: 17.5, text: 'Second line' }, { t: 21, text: '' }, { t: 30, text: 'Sung twice' }, { t: 62.35, text: 'Third with word times' }, { t: 70, text: 'Sung twice' }]), show(read))
+  check('its offset note moves every line', show(times(parseLrc('[offset:+500]\n[00:10.00]a\n[00:20.00]b'))) === '[9.5,19.5]' && show(times(parseLrc('[offset:-250]\n[00:10.00]a'))) === '[10.25]')
+  check('plain words are told from an LRC file', isLrc(lrc) && isLrc('[1:02]hi') && !isLrc('First line\n[Chorus]\nSecond line') && !isLrc(''))
+  check('the times are written the LRC way', lrcStamp(0) === '[00:00.00]' && lrcStamp(62.345) === '[01:02.35]' && lrcStamp(59.999) === '[01:00.00]' && lrcStamp(3725.5) === '[62:05.50]')
+  check('lyrics written as LRC and read back are the same', show(parseLrc(toLrc(read))) === show(read) && toLrc(timed) === '[00:04.57]First line\n[00:08.20]Second line\n[00:15.00]A new verse\n[00:19.50]آخر سطر')
+
+  check('a line reads from the side its first letter says', directionOf('آخر سطر') === 'rtl' && directionOf('"يا ليل" yeah') === 'rtl' && directionOf('Hello يا') === 'ltr' && directionOf('123 ...') === 'ltr' && directionOf('שלום') === 'rtl' && directionOf('') === 'ltr')
+  check('the editor shows times to a tenth of a second', stamp(0) === '0:00.0' && stamp(4.57) === '0:04.6' && stamp(59.96) === '1:00.0' && stamp(125.31) === '2:05.3')
 }
 
 const failed = results.filter((passed) => !passed).length

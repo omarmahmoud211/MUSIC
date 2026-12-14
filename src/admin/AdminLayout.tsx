@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
+import { usePlayer } from '../player/app.ts'
 
 // The frame around every admin screen. On a phone the menu runs along the
 // bottom; on a laptop it runs down the left side. Later steps add their
@@ -69,6 +70,7 @@ const SECTIONS: Section[] = [
 ]
 
 export default function AdminLayout() {
+  const songLoaded = usePlayer((state) => state.index >= 0)
   return (
     <div className="flex min-h-full flex-col md:flex-row">
       {/* Laptop: the menu down the left side. */}
@@ -111,6 +113,8 @@ export default function AdminLayout() {
         {/* The bottom padding keeps the last row clear of the phone menu. */}
         <main className="mx-auto w-full max-w-3xl flex-1 px-4 pt-5 pb-28 md:px-8 md:pt-8 md:pb-12">
           <Outlet />
+          {/* Room for the mini player, which floats over the end of the page while a song is loaded. */}
+          {songLoaded && <div aria-hidden="true" className="h-24" />}
         </main>
       </div>
 

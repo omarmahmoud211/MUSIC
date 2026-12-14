@@ -1,61 +1,53 @@
-import { useSyncExternalStore } from 'react'
-import { Link, useParams } from 'react-router'
-import { ErrorNote, TextField } from '../../components/form.tsx'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
+import { TextField } from '../../components/form.tsx'
+import { lyricsSummary } from '../../lib/lyrics.ts'
+import { lyricsOf } from '../../lib/lyricsStore.ts'
 import { formatDuration } from '../../lib/songs.ts'
 import type { Track } from '../../lib/tracks.ts'
-import { card, quietButton, SaveNote, StepLinks } from '../parts.tsx'
+import { card, SaveNote, StepLinks } from '../parts.tsx'
 import { CreditsEditor } from './Credits.tsx'
+import TrackOfRoute, { BackLink } from './TrackOfRoute.tsx'
 import { useSongFields } from './useSongFields.ts'
-import { useWizard } from './wizard.ts'
 
-// The page of one song of a release: its title, its featured artists and its
-// credits. Later steps add the rest here (lyrics, other mixes, the look).
+// The page of one song of a release: its title, its featured artists, its
+// lyrics and its credits. Later steps add the rest here (other mixes, the look).
 
-const backLink = (
-  <Link to="../tracks" className="self-start text-sm text-neutral-400 underline underline-offset-4">
-    ← Tracks
-  </Link>
-)
+const backLink = <BackLink to="../tracks">Tracks</BackLink>
 
 export default function SongEditor() {
-  const { songId = '' } = useParams()
-  const { work } = useWizard()
-  const list = useSyncExternalStore(work.tracks.subscribe, work.tracks.state)
+  return (
+    <TrackOfRoute back={backLink}>
+      {/* A fresh copy for each song, so nothing typed for the last one lingers. */}
+      {({ track, number, count }) => <Editor key={track.songId} track={track} number={number} count={count} />}
+    </TrackOfRoute>
+  )
+}
 
-  if (list.status !== 'ready') {
-    return (
-      <div className="flex flex-col gap-4">
-        {backLink}
-        {list.status === 'loading' ? (
-          <p className="text-neutral-400">Loading…</p>
-        ) : (
-          <>
-            <ErrorNote>{list.message}</ErrorNote>
-            <button type="button" onClick={() => void work.tracks.load()} className={`${quietButton} self-start`}>
-              Try again
-            </button>
-          </>
-        )}
-      </div>
+// What the song's lyrics are like right now, in one sentence.
+function useLyricsSummary(versionId: string | null): string | null {
+  const [found, setFound] = useState<{ id: string; summary: string } | null>(null)
+  useEffect(() => {
+    if (!versionId) return
+    let cancelled = false
+    lyricsOf(versionId).then(
+      (lines) => {
+        if (!cancelled) setFound({ id: versionId, summary: lyricsSummary(lines) })
+      },
+      () => {
+        // The link to the lyrics still works.
+      },
     )
-  }
-
-  const index = list.tracks.findIndex((track) => track.songId === songId)
-  if (index < 0) {
-    return (
-      <div className="flex flex-col gap-4">
-        {backLink}
-        <h2 className="text-lg font-semibold">No such track</h2>
-        <p className="text-neutral-400">It may have been removed from this release.</p>
-      </div>
-    )
-  }
-  // A fresh copy for each song, so nothing typed for the last one lingers.
-  return <Editor key={songId} track={list.tracks[index]} number={index + 1} count={list.tracks.length} />
+    return () => {
+      cancelled = true
+    }
+  }, [versionId])
+  return found && found.id === versionId ? found.summary : null
 }
 
 function Editor({ track, number, count }: { track: Track; number: number; count: number }) {
   const fields = useSongFields(track)
+  const lyrics = useLyricsSummary(track.versionId)
 
   return (
     <div className="flex flex-col gap-8">
@@ -77,6 +69,18 @@ function Editor({ track, number, count }: { track: Track; number: number; count:
             {...fields.featuresBox}
           />
           <p className="text-sm text-neutral-400">Length: {formatDuration(track.durationMs)}</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="lyrics-heading" className="flex flex-col gap-3">
+        <h2 id="lyrics-heading" className="text-lg font-semibold">
+          Lyrics
+        </h2>
+        <div className={`flex flex-wrap items-center justify-between gap-3 ${card}`}>
+          <p className="min-w-0 flex-1 text-sm text-neutral-400">{lyrics ?? 'The words of the song, and the tool that times them to the music.'}</p>
+          <Link to="lyrics" className="shrink-0 rounded-full bg-neutral-800 px-4 py-2 text-sm font-medium text-neutral-100">
+            Edit the lyrics
+          </Link>
         </div>
       </section>
 

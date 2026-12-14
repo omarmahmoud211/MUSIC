@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import Cover from '../../components/Cover.tsx'
-import { ChevronDownIcon, CreditsIcon, NextIcon, PreviousIcon, QueueIcon, RepeatIcon, ShuffleIcon } from '../../components/icons.tsx'
+import { ChevronDownIcon, CreditsIcon, LyricsIcon, NextIcon, PreviousIcon, QueueIcon, RepeatIcon, ShuffleIcon } from '../../components/icons.tsx'
 import { useMediaLinks } from '../../components/useMediaLinks.ts'
 import type { Credit } from '../../lib/credits.ts'
 import { messageOf } from '../../lib/errors.ts'
@@ -11,6 +11,8 @@ import { themeVariables } from '../../lib/theme.ts'
 import { player, useCurrentTrack, usePlayer } from '../app.ts'
 import type { PlayerTrack } from '../player.ts'
 import type { Repeat } from '../queue.ts'
+import LyricsView from './LyricsView.tsx'
+import { useLyrics } from './useLyrics.ts'
 import { PlayGlyph, PlayingBars, TitleLine } from './parts.tsx'
 import SeekBar from './SeekBar.tsx'
 import Sheet from './Sheet.tsx'
@@ -29,6 +31,11 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
   const repeat = usePlayer((state) => state.repeat)
   const covers = useMediaLinks([track?.coverPath])
   const [panel, setPanel] = useState<'queue' | 'credits' | null>(null)
+  // The words take the place of the cover when the listener asks for them.
+  // The choice stays for the next songs; a song without lyrics shows its cover.
+  const [wantLyrics, setWantLyrics] = useState(false)
+  const lyrics = useLyrics(track?.versionId)
+  const showLyrics = wantLyrics && lyrics.length > 0
   const closeButton = useRef<HTMLButtonElement>(null)
 
   // The page under it stays where it is, and Escape closes the screen.
@@ -81,17 +88,21 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
           {/* The cover steps back a little while the music is paused. */}
           {/* The cover is a square as big as the room it has, whichever of width and height is shorter. */}
           <div className="my-5 flex min-h-0 flex-1 items-center justify-center [container-type:size] md:my-10 md:h-full">
-            <div
-              style={{ width: 'min(100cqw, 100cqh, 26rem)' }}
-              className={`aspect-square transition-transform duration-500 ease-[cubic-bezier(0.2,0.9,0.3,1.3)] motion-reduce:transition-none ${busy ? 'scale-100' : 'scale-[0.86]'}`}
-            >
-              <Cover
-                src={track.coverPath ? covers.get(track.coverPath) : undefined}
-                alt={`The cover of ${track.releaseTitle}`}
-                eager
-                className="h-full w-full rounded-2xl shadow-[0_30px_70px_-20px_rgb(0_0_0/0.75)]"
-              />
-            </div>
+            {showLyrics ? (
+              <LyricsView key={track.versionId} lines={lyrics} />
+            ) : (
+              <div
+                style={{ width: 'min(100cqw, 100cqh, 26rem)' }}
+                className={`aspect-square transition-transform duration-500 ease-[cubic-bezier(0.2,0.9,0.3,1.3)] motion-reduce:transition-none ${busy ? 'scale-100' : 'scale-[0.86]'}`}
+              >
+                <Cover
+                  src={track.coverPath ? covers.get(track.coverPath) : undefined}
+                  alt={`The cover of ${track.releaseTitle}`}
+                  eager
+                  className="h-full w-full rounded-2xl shadow-[0_30px_70px_-20px_rgb(0_0_0/0.75)]"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col gap-5 md:w-[22rem] md:shrink-0">
@@ -135,12 +146,23 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
               </button>
             </div>
 
-            <div className="flex items-center justify-center gap-3 pt-1">
-              <button type="button" onClick={() => setPanel('credits')} className="react glass flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium">
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <button type="button" onClick={() => setPanel('credits')} className="react glass flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-medium">
                 <CreditsIcon size={18} />
                 Credits
               </button>
-              <button type="button" onClick={() => setPanel('queue')} className="react glass flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium">
+              {lyrics.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setWantLyrics((now) => !now)}
+                  aria-pressed={showLyrics}
+                  className={`react glass flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-medium ${showLyrics ? 'text-accent' : ''}`}
+                >
+                  <LyricsIcon size={18} />
+                  Lyrics
+                </button>
+              )}
+              <button type="button" onClick={() => setPanel('queue')} className="react glass flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-medium">
                 <QueueIcon size={18} />
                 Up next
               </button>

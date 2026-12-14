@@ -549,6 +549,38 @@ select pg_temp.check_as('publishing a draft with a later drop time makes it drop
 delete from public.releases where id = '00000000-0000-4000-b000-000000000006';
 
 -- ---------------------------------------------------------------------------
+-- 3d. Lyrics (step 1.8)
+-- ---------------------------------------------------------------------------
+
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('admin saves the lyrics of a song that is out, and of one that is not',
+   $$with x as (update public.song_versions set lyrics = '[{"t":1.5,"text":"one"},{"t":null,"text":"two"}]'::jsonb, lyrics_plain = E'one\ntwo'
+       where id in ('00000000-0000-4000-d000-000000000001', '00000000-0000-4000-d000-000000000003') returning 1) select count(*) from x$$, '2'),
+  ('lyrics that are not a list of lines are refused',
+   $$with x as (update public.song_versions set lyrics = '{"t":1,"text":"one"}'::jsonb where id = '00000000-0000-4000-d000-000000000001' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('more than 600 lines are refused',
+   $$with x as (update public.song_versions set lyrics = (select jsonb_agg(jsonb_build_object('t', null, 'text', 'la')) from generate_series(1, 601))
+       where id = '00000000-0000-4000-d000-000000000001' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('600 lines are fine',
+   $$with x as (update public.song_versions set lyrics = (select jsonb_agg(jsonb_build_object('t', n, 'text', 'la')) from generate_series(1, 600) n)
+       where id = '00000000-0000-4000-d000-000000000001' returning 1) select count(*) from x$$, '1'),
+  ('words the size of a book are refused',
+   $$with x as (update public.song_versions set lyrics_plain = repeat('la ', 70000) where id = '00000000-0000-4000-d000-000000000001' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('admin puts the short lyrics back',
+   $$with x as (update public.song_versions set lyrics = '[{"t":1.5,"text":"one"},{"t":null,"text":"two"}]'::jsonb where id = '00000000-0000-4000-d000-000000000001' returning 1) select count(*) from x$$, '1')
+) as t (n, s, e);
+
+select pg_temp.check_as('a friend reads the lyrics of a song they may play', '00000000-0000-4000-a000-000000000002',
+  $$select (lyrics -> 0 ->> 'text') || ' at ' || (lyrics -> 0 ->> 't') || ', ' || replace(lyrics_plain, E'\n', '/') from public.song_versions where id = '00000000-0000-4000-d000-000000000001'$$, 'one at 1.5, one/two');
+select pg_temp.check_as('a friend gets no lyrics of a song that is not out', '00000000-0000-4000-a000-000000000002',
+  $$select count(*) from public.song_versions where id = '00000000-0000-4000-d000-000000000003' and lyrics is not null$$, '0');
+select pg_temp.check_as('a friend cannot write lyrics', '00000000-0000-4000-a000-000000000002',
+  $$with x as (update public.song_versions set lyrics = '[]'::jsonb where id = '00000000-0000-4000-d000-000000000001' returning 1) select count(*) from x$$, '0');
+select pg_temp.check_as('a visitor gets no lyrics at all', null,
+  $$select count(*) from public.song_versions where lyrics is not null$$, 'ERROR 42501');
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 
