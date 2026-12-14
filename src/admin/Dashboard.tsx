@@ -3,6 +3,8 @@ import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
 import { isExpired, isUsed, loadFriends } from '../lib/friends.ts'
 import { loadReleases } from '../lib/releases.ts'
+import { releaseState } from '../lib/schedule.ts'
+import { cairoDateTime, timeLeft } from '../lib/time.ts'
 import { plural } from '../lib/words.ts'
 
 // The admin's first screen. Each later step adds its own card here (latest
@@ -17,6 +19,8 @@ interface FriendCounts {
 interface ReleaseCounts {
   all: number
   drafts: number
+  // The scheduled release that drops first, if any.
+  next: { id: string; title: string; at: string } | null
 }
 
 export default function Dashboard() {
@@ -29,7 +33,17 @@ export default function Dashboard() {
     // When a card cannot load, it keeps its plain wording. Its own screen explains what is wrong.
     loadReleases().then(
       (list) => {
-        if (!cancelled) setReleases({ all: list.length, drafts: list.filter((release) => release.status === 'draft').length })
+        if (cancelled) return
+        const now = Date.now()
+        const waiting = list
+          .filter((release) => releaseState(release, now) === 'scheduled' && release.release_at)
+          .sort((a, b) => new Date(a.release_at ?? 0).getTime() - new Date(b.release_at ?? 0).getTime())
+        const first = waiting.at(0)
+        setReleases({
+          all: list.length,
+          drafts: list.filter((release) => release.status === 'draft').length,
+          next: first ? { id: first.id, title: first.title.trim(), at: first.release_at ?? '' } : null,
+        })
       },
       () => {},
     )
@@ -79,6 +93,22 @@ export default function Dashboard() {
               : `${plural(friends.waitingLinks, 'link', 'links')} waiting to be used`}
         </Card>
       </div>
+
+      {releases?.next && (
+        <Link
+          to={`/admin/releases/${releases.next.id}/publish`}
+          data-next-drop=""
+          className="flex flex-col gap-1 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 hover:border-amber-400/60"
+        >
+          <span className="text-sm text-amber-200">Next drop</span>
+          <span className="text-xl font-bold break-words" dir="auto">
+            {releases.next.title || 'Untitled release'}
+          </span>
+          <span className="text-sm text-neutral-300">
+            {cairoDateTime(releases.next.at)} (Cairo time), in {timeLeft(releases.next.at) ?? 'a moment'}
+          </span>
+        </Link>
+      )}
     </div>
   )
 }

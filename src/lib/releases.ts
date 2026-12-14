@@ -143,3 +143,59 @@ export async function unpublishRelease(id: string): Promise<Release> {
   if (!release) throw new Error('Could not take the release back. It no longer exists.')
   return release
 }
+
+// --- Audience and schedule (step 1.9) -------------------------------------------
+
+// Sets the time a draft is planned for, or takes it away (null). Nothing
+// changes for friends: a draft stays invisible until it is scheduled or
+// published.
+export async function savePlan(id: string, releaseAt: string | null): Promise<Release> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.from('releases').update({ release_at: releaseAt }).eq('id', id).eq('status', 'draft').select().maybeSingle()
+  if (error) throw explain(error, 'save the time')
+  if (!data) throw new Error('Could not save the time. This release is not a draft any more.')
+  return data
+}
+
+// Schedules a release for a time, or moves the time of one that is already
+// scheduled. From this moment friends in its audience see the countdown. The
+// database refuses while the release has no title, no cover or no track.
+export async function scheduleRelease(id: string, releaseAt: string): Promise<Release> {
+  if (!supabase) throw new Error(NO_SERVER)
+  await allSaved()
+  const { error } = await supabase.rpc('schedule_release', { p_release_id: id, p_release_at: releaseAt })
+  if (error) throw explain(error, 'schedule the release')
+  const release = await loadRelease(id)
+  if (!release) throw new Error('Could not schedule the release. It no longer exists.')
+  return release
+}
+
+// The line friends read on the countdown page. Empty takes it away.
+export async function saveTeaser(id: string, text: string): Promise<Release> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase
+    .from('releases')
+    .update({ teaser_text: text.trim() === '' ? null : text.trim() })
+    .eq('id', id)
+    .select()
+    .single()
+  if (error) throw explain(error, 'save the teaser')
+  return data
+}
+
+// The friends picked for a release (their ids). They count only while the
+// release is for selected friends.
+export async function loadAudience(id: string): Promise<string[]> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.from('release_audience').select('user_id').eq('release_id', id)
+  if (error) throw explain(error, 'load who gets this release')
+  return data.map((row) => row.user_id)
+}
+
+// Sets who gets a release: everyone, or the picked friends. One step in the
+// database, so the release is never half-way between two audiences.
+export async function saveAudience(id: string, mode: Release['audience_mode'], userIds: string[]): Promise<void> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { error } = await supabase.rpc('set_audience', { p_release_id: id, p_mode: mode, p_user_ids: userIds })
+  if (error) throw explain(error, 'save who gets this release')
+}

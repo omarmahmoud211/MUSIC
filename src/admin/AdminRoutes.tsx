@@ -2,9 +2,11 @@ import { Link, Route, Routes } from 'react-router'
 import AdminLayout from './AdminLayout.tsx'
 import Dashboard from './Dashboard.tsx'
 import Friends from './Friends.tsx'
+import Audience from './release/Audience.tsx'
 import Basics from './release/Basics.tsx'
 import Look from './release/Look.tsx'
 import Lyrics from './release/Lyrics.tsx'
+import Preview from './release/Preview.tsx'
 import Publish from './release/Publish.tsx'
 import ReleaseWizard from './release/ReleaseWizard.tsx'
 import SongEditor from './release/SongEditor.tsx'
@@ -26,6 +28,8 @@ export default function AdminRoutes() {
           <Route path="tracks/:songId" element={<SongEditor />} />
           <Route path="tracks/:songId/lyrics" element={<Lyrics />} />
           <Route path="look" element={<Look />} />
+          <Route path="audience" element={<Audience />} />
+          <Route path="preview" element={<Preview />} />
           <Route path="publish" element={<Publish />} />
         </Route>
         <Route path="friends" element={<Friends />} />

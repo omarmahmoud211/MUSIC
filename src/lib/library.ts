@@ -4,6 +4,7 @@ import { themeOf, type Release, type ReleaseType } from './releaseInfo.ts'
 import { supabase } from './supabase.ts'
 import type { Theme } from './theme.ts'
 import { loadTracks, type Track } from './trackRead.ts'
+import { upcomingFrom, type Upcoming } from './upcoming.ts'
 
 // What the listener screens (Home, the release page) read. The database
 // decides what each person gets: a friend receives only releases that are out
@@ -93,11 +94,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // One release with its tracks and credits, or null when there is none with
 // this id that this person may see.
-export async function loadReleaseView(id: string, asAdmin: boolean): Promise<ReleaseView | null> {
+//
+// preview: for the admin, any release at all (a draft, a scheduled one), with
+// the tracks friends will get.
+export async function loadReleaseView(id: string, asAdmin: boolean, preview: boolean = false): Promise<ReleaseView | null> {
   if (!supabase) throw new Error(NO_SERVER)
   if (!UUID.test(id)) return null
   let query = supabase.from('releases').select(RELEASE_FIELDS).eq('id', id)
-  if (asAdmin) query = query.neq('status', 'draft').lte('release_at', new Date().toISOString())
+  if (asAdmin && !preview) query = query.neq('status', 'draft').lte('release_at', new Date().toISOString())
   const [found, tracks] = await Promise.all([query.maybeSingle(), loadTracks(id, asAdmin)])
   if (found.error) throw explain(found.error, 'load the release')
   if (!found.data) {
@@ -134,4 +138,20 @@ export async function loadPlayingCredits(songId: string, releaseId: string): Pro
 export function describeRelease(type: ReleaseType, tracks: number): string {
   if (type === 'single') return tracks > 1 ? `${tracks}-track single` : 'Single'
   return `${tracks}-track ${type === 'ep' ? 'EP' : 'album'}`
+}
+
+// What the admin's preview of a release shows: the release page as friends
+// will get it, and the waiting page they see before the drop. Null when there
+// is no such release (or this person is not the admin: the database gives
+// drafts to nobody else).
+export async function loadPreview(id: string): Promise<{ view: ReleaseView; coming: Upcoming } | null> {
+  if (!supabase) throw new Error(NO_SERVER)
+  if (!UUID.test(id)) return null
+  const [view, raw] = await Promise.all([
+    loadReleaseView(id, true, true),
+    supabase.from('releases').select('id, release_at, teaser_text, palette, theme').eq('id', id).maybeSingle(),
+  ])
+  if (raw.error) throw explain(raw.error, 'load the release')
+  if (!view || !raw.data) return null
+  return { view, coming: upcomingFrom(raw.data, view.tracks.length) }
 }

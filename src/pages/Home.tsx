@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
+import { SmallCountdown } from '../components/Countdown.tsx'
 import Cover from '../components/Cover.tsx'
 import Shell from '../components/Shell.tsx'
 import { useMediaLinks } from '../components/useMediaLinks.ts'
@@ -8,14 +9,17 @@ import { messageOf } from '../lib/errors.ts'
 import { describeRelease, loadLibrary, loadReleaseView, type LibraryRelease } from '../lib/library.ts'
 import { mediaLinks } from '../lib/media.ts'
 import { typeLabel } from '../lib/releaseInfo.ts'
-import { ownDate } from '../lib/time.ts'
+import { ownDate, ownDateTime } from '../lib/time.ts'
+import { loadUpcoming, type Upcoming } from '../lib/upcoming.ts'
+import { plural } from '../lib/words.ts'
 import { playerTracks } from '../player/app.ts'
 import type { PlayerTrack } from '../player/player.ts'
 import { PlayReleaseButton } from '../player/ui/ReleaseButtons.tsx'
 
 // The first screen after logging in: the newest release, big and in its own
-// colors, and under it every release that is out. Later steps add the
-// upcoming drops, who is listening now and the activity feed.
+// colors, then the drops that are on their way with their countdowns, and
+// under them every release that is out. Later steps add who is listening now
+// and the activity feed.
 
 type Loaded = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; releases: LibraryRelease[] }
 
@@ -24,6 +28,7 @@ export default function Home() {
   const asAdmin = state.status === 'signed-in' && state.profile.role === 'admin'
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
   const [tries, setTries] = useState(0)
+  const [dropped, setDropped] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -40,8 +45,29 @@ export default function Home() {
     }
   }, [asAdmin, tries])
 
+  // What is on its way. When this cannot be loaded the rest of the page still shows.
+  const [coming, setComing] = useState<Upcoming[]>([])
+  useEffect(() => {
+    let cancelled = false
+    loadUpcoming().then(
+      (list) => {
+        if (!cancelled) setComing(list)
+      },
+      () => undefined,
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [tries])
+  // A countdown reached zero: a moment later the release is out, and the page loads again.
+  useEffect(() => {
+    if (dropped === 0) return
+    const timer = setTimeout(() => setTries((count) => count + 1), 1500)
+    return () => clearTimeout(timer)
+  }, [dropped])
+
   const releases = loaded.status === 'ready' ? loaded.releases : []
-  const covers = useMediaLinks(releases.map((release) => release.coverPath))
+  const covers = useMediaLinks([...releases.map((release) => release.coverPath), ...coming.map((release) => release.coverBlurPath)])
   const newest = releases.at(0)
   const newestId = newest?.id
 
@@ -67,7 +93,7 @@ export default function Home() {
   }, [newestId, asAdmin])
 
   return (
-    <Shell theme={newest?.theme}>
+    <Shell theme={newest?.theme ?? coming.at(0)?.theme}>
       <main className="mx-auto flex max-w-5xl flex-col gap-12 px-5 pt-4 pb-16">
         {loaded.status === 'loading' && <p className="py-24 text-center text-muted">Loading…</p>}
 
@@ -87,7 +113,7 @@ export default function Home() {
           </div>
         )}
 
-        {loaded.status === 'ready' && !newest && (
+        {loaded.status === 'ready' && !newest && coming.length === 0 && (
           <div className="flex flex-col items-center gap-3 py-24 text-center">
             <h1 className="text-2xl font-bold">Nothing out yet</h1>
             <p className="max-w-xs text-muted">When a release drops, it shows up here.</p>
@@ -121,6 +147,35 @@ export default function Home() {
                 </Link>
               </div>
             </div>
+          </section>
+        )}
+
+        {coming.length > 0 && (
+          <section aria-labelledby="coming-heading" className="flex flex-col gap-4">
+            <h2 id="coming-heading" className="text-lg font-semibold">
+              Coming up
+            </h2>
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {coming.map((release) => (
+                <li key={release.id} className="min-w-0">
+                  <Link to={`/release/${release.id}`} className="react react-soft flex items-center gap-4 rounded-2xl p-2">
+                    <span className="glass block h-20 w-20 shrink-0 overflow-hidden rounded-2xl">
+                      {covers.get(release.coverBlurPath) && <img src={covers.get(release.coverBlurPath)} alt="" className="h-full w-full scale-125 object-cover blur-md" />}
+                    </span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-sm text-muted">Drops in</span>
+                      <span className="metal-text text-2xl font-extrabold tracking-tight">
+                        <SmallCountdown until={release.releaseAt} onZero={() => setDropped((count) => count + 1)} />
+                      </span>
+                      <span className="text-sm text-muted">
+                        {ownDateTime(release.releaseAt)}
+                        {release.tracks > 0 && <> · {plural(release.tracks, 'track', 'tracks')}</>}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 

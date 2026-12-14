@@ -46,3 +46,10 @@ const ownDateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 
 export function ownDate(iso: string): string {
   return ownDateFormat.format(new Date(iso))
 }
+
+const ownDateTimeFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: false })
+
+// For friends: a day and time as it is where they are. "Sunday 20 December at 21:00"
+export function ownDateTime(iso: string): string {
+  return ownDateTimeFormat.format(new Date(iso))
+}

@@ -168,7 +168,7 @@ export default function Look() {
         </p>
       </section>
 
-      <StepLinks back={{ to: '../tracks', label: 'Back' }} next={{ to: '../publish', label: 'Next: Publish' }} />
+      <StepLinks back={{ to: '../tracks', label: 'Back' }} next={{ to: '../audience', label: 'Next: Audience' }} />
     </div>
   )
 }

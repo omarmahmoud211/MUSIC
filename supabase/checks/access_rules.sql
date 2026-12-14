@@ -581,6 +581,126 @@ select pg_temp.check_as('a visitor gets no lyrics at all', null,
   $$select count(*) from public.song_versions where lyrics is not null$$, 'ERROR 42501');
 
 -- ---------------------------------------------------------------------------
+-- 3e. Scheduling, the audience and the teaser (step 1.9)
+-- ---------------------------------------------------------------------------
+-- Release 3 is scheduled for tomorrow, for everyone. A seventh release, a
+-- finished draft, is made here and deleted again at the end of this part.
+insert into public.releases (id, title, cover_path, cover_blur_path) values
+  ('00000000-0000-4000-b000-000000000007', 'Schedule test',
+   'releases/00000000-0000-4000-b000-000000000007/cover.jpg', 'releases/00000000-0000-4000-b000-000000000007/cover_blur.jpg');
+insert into storage.objects (bucket_id, name) values
+  ('media', 'releases/00000000-0000-4000-b000-000000000007/cover.jpg'),
+  ('media', 'releases/00000000-0000-4000-b000-000000000007/cover_blur.jpg');
+insert into public.release_tracks (release_id, song_id, position)
+values ('00000000-0000-4000-b000-000000000007', '00000000-0000-4000-c000-000000000004', 1);
+
+select pg_temp.check_as(p.who || ' cannot ' || f.n, p.uid, f.s, 'ERROR 42501')
+from (values
+  ('friend', '00000000-0000-4000-a000-000000000002'::uuid),
+  ('account without profile', '00000000-0000-4000-a000-000000000004'::uuid),
+  ('visitor', null::uuid)
+) as p (who, uid),
+(values
+  ('schedule a release', $$select public.schedule_release('00000000-0000-4000-b000-000000000007', now() + interval '1 day')$$),
+  ('choose who gets a release', $$select public.set_audience('00000000-0000-4000-b000-000000000002', 'everyone', '{}')$$)
+) as f (n, s);
+select pg_temp.check_as('visitor cannot read the teasers', null,
+  $$select count(*) from public.upcoming_releases()$$, 'ERROR 42501');
+select pg_temp.check_as('an account without a profile gets no teaser', '00000000-0000-4000-a000-000000000004',
+  $$select count(*) from public.upcoming_releases()$$, '0');
+
+-- The teaser of the release that is scheduled for tomorrow.
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000003', s, e)
+from (values
+  ('before the drop a friend gets one teaser',
+   $$select count(*) from public.upcoming_releases()$$, '1'),
+  ('it tells the drop time (still ahead by the server clock) and the number of tracks',
+   $$select track_count || ' ' || (release_at > server_now) || ' ' || (server_now = now()) from public.upcoming_releases()$$, '1 true true'),
+  ('it carries no title, no track titles and no file path',
+   $$select string_agg(k, ',' order by k) from public.upcoming_releases() u, jsonb_object_keys(to_jsonb(u)) k$$, 'id,palette,release_at,server_now,teaser_text,theme,track_count'),
+  ('the table itself still gives the friend no row of that release',
+   $$select count(*) from public.releases where id = '00000000-0000-4000-b000-000000000003'$$, '0'),
+  ('nor its song, its lyrics or its sound file',
+   $$select (select count(*) from public.songs where id = '00000000-0000-4000-c000-000000000003') + (select count(*) from public.song_versions where id = '00000000-0000-4000-d000-000000000003') + (select count(*) from storage.objects where name like 'songs/00000000-0000-4000-c000-000000000003/%')$$, '0'),
+  ('a release that is out has no teaser, and neither has a draft',
+   $$select count(*) from public.upcoming_releases() where id <> '00000000-0000-4000-b000-000000000003'$$, '0')
+) as t (n, s, e);
+
+-- The teaser text.
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('admin writes a teaser text',
+   $$with x as (update public.releases set teaser_text = '  Soon.  ' where id = '00000000-0000-4000-b000-000000000003' returning 1) select count(*) from x$$, '1'),
+  ('a teaser text longer than 280 letters is refused',
+   $$with x as (update public.releases set teaser_text = repeat('x', 281) where id = '00000000-0000-4000-b000-000000000003' returning 1) select count(*) from x$$, 'ERROR 23514')
+) as t (n, s, e);
+select pg_temp.check_as('the friend reads the teaser text, tidied', '00000000-0000-4000-a000-000000000003',
+  $$select teaser_text from public.upcoming_releases()$$, 'Soon.');
+select pg_temp.check_as('a friend cannot write one', '00000000-0000-4000-a000-000000000003',
+  $$with x as (update public.releases set teaser_text = 'Mine' where id = '00000000-0000-4000-b000-000000000003' returning 1) select count(*) from x$$, '0');
+
+-- The audience.
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('admin gives the scheduled release to friend one only (an id that is nobody is skipped)',
+   $$select public.set_audience('00000000-0000-4000-b000-000000000003', 'selected', array['00000000-0000-4000-a000-000000000002', '00000000-0000-4000-a000-0000000000ff']::uuid[])$$, '1'),
+  ('admin cannot choose the audience of a release that does not exist',
+   $$select public.set_audience('00000000-0000-4000-b000-0000000000ff', 'everyone', '{}')$$, 'ERROR P0001')
+) as t (n, s, e);
+select pg_temp.check_as('friend one still gets the teaser', '00000000-0000-4000-a000-000000000002',
+  $$select count(*) from public.upcoming_releases()$$, '1');
+select pg_temp.check_as('friend two, outside the audience, gets nothing: no teaser and no blurred cover', '00000000-0000-4000-a000-000000000003',
+  $$select (select count(*) from public.upcoming_releases()) + (select count(*) from storage.objects where name = 'releases/00000000-0000-4000-b000-000000000003/cover_blur.jpg')$$, '0');
+select pg_temp.check_as('back to everyone, the list of picked friends is kept', '00000000-0000-4000-a000-000000000001',
+  $$select public.set_audience('00000000-0000-4000-b000-000000000003', 'everyone', array['00000000-0000-4000-a000-000000000002']::uuid[])$$, '1');
+select pg_temp.check_as('and friend two gets the teaser and the blurred cover again', '00000000-0000-4000-a000-000000000003',
+  $$select (select count(*) from public.upcoming_releases()) + (select count(*) from storage.objects where name = 'releases/00000000-0000-4000-b000-000000000003/cover_blur.jpg')$$, '2');
+select pg_temp.check_as('an empty list takes everybody off it', '00000000-0000-4000-a000-000000000001',
+  $$select public.set_audience('00000000-0000-4000-b000-000000000003', 'everyone', null)$$, '0');
+
+-- Scheduling.
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('admin cannot schedule a release that is not finished (no cover)',
+   $$select public.schedule_release('00000000-0000-4000-b000-000000000004', now() + interval '1 day')$$, 'ERROR P0001'),
+  ('nor for a time that has passed',
+   $$select public.schedule_release('00000000-0000-4000-b000-000000000007', now() - interval '1 hour')$$, 'ERROR P0001'),
+  ('nor without a time',
+   $$select public.schedule_release('00000000-0000-4000-b000-000000000007', null)$$, 'ERROR P0001'),
+  ('nor more than two years ahead',
+   $$select public.schedule_release('00000000-0000-4000-b000-000000000007', now() + interval '3 years')$$, 'ERROR P0001'),
+  ('nor a release that is already out',
+   $$select public.schedule_release('00000000-0000-4000-b000-000000000001', now() + interval '1 day')$$, 'ERROR P0001'),
+  ('the refused calls left the draft a draft',
+   $$select status || ' ' || (release_at is null) from public.releases where id = '00000000-0000-4000-b000-000000000007'$$, 'draft true'),
+  ('admin schedules the finished draft for the day after tomorrow',
+   $$select public.schedule_release('00000000-0000-4000-b000-000000000007', now() + interval '2 days') = now() + interval '2 days'$$, 'true'),
+  ('it is scheduled',
+   $$select status || ' ' || (release_at = now() + interval '2 days') from public.releases where id = '00000000-0000-4000-b000-000000000007'$$, 'scheduled true'),
+  ('its drop time can be moved',
+   $$select public.schedule_release('00000000-0000-4000-b000-000000000007', now() + interval '3 hours') = now() + interval '3 hours'$$, 'true')
+) as t (n, s, e);
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000002', s, e)
+from (values
+  ('a friend now gets two teasers, the nearest drop first',
+   $$select string_agg(right(id::text, 1), ',' order by release_at) from public.upcoming_releases()$$, '7,3'),
+  ('and may open the blurred cover, but not the cover, the track or the sound',
+   $$select (select count(*) from storage.objects where name = 'releases/00000000-0000-4000-b000-000000000007/cover_blur.jpg') || ' ' || ((select count(*) from storage.objects where name = 'releases/00000000-0000-4000-b000-000000000007/cover.jpg') + (select count(*) from public.release_tracks where release_id = '00000000-0000-4000-b000-000000000007') + (select count(*) from storage.objects where name like 'songs/00000000-0000-4000-c000-000000000004/%'))$$, '1 0')
+) as t (n, s, e);
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('"publish now" on a scheduled release drops it at once',
+   $$select public.publish_release('00000000-0000-4000-b000-000000000007') = now()$$, 'true'),
+  ('taken back and scheduled again, it gets its new time',
+   $$select public.unpublish_release('00000000-0000-4000-b000-000000000007') || ' ' || (public.schedule_release('00000000-0000-4000-b000-000000000007', now() + interval '1 day') = now() + interval '1 day')$$, 'true true')
+) as t (n, s, e);
+
+-- Back to how things were: release 3 without a teaser text, release 7 gone
+-- (its two fake files stay behind, readable by nobody but the admin).
+update public.releases set teaser_text = null where id = '00000000-0000-4000-b000-000000000003';
+delete from public.releases where id = '00000000-0000-4000-b000-000000000007';
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

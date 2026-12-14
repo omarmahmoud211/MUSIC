@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
+import ComingView from '../components/ComingView.tsx'
 import Cover from '../components/Cover.tsx'
 import Shell from '../components/Shell.tsx'
 import { useMediaLinks } from '../components/useMediaLinks.ts'
 import type { Credit } from '../lib/credits.ts'
 import { messageOf } from '../lib/errors.ts'
-import { knownRelease, loadReleaseView, type ReleaseView } from '../lib/library.ts'
+import { knownRelease, loadPreview, loadReleaseView, type ReleaseView } from '../lib/library.ts'
 import { mediaLinks } from '../lib/media.ts'
 import { typeLabel } from '../lib/releaseInfo.ts'
 import { creditLines, formatDuration, formatFeatures, formatTotal } from '../lib/songs.ts'
 import { ownDate } from '../lib/time.ts'
+import { loadUpcoming, type Upcoming } from '../lib/upcoming.ts'
 import { plural } from '../lib/words.ts'
 import { player, playerTracks, usePlayer } from '../player/app.ts'
 import { PlayingBars } from '../player/ui/parts.tsx'
@@ -20,25 +22,62 @@ import { PlayReleaseButton, ShuffleReleaseButton } from '../player/ui/ReleaseBut
 // the buttons that play it, the tracks (tap one to play from there), and for
 // EPs and albums the full credits at the bottom.
 
-type Loaded = { status: 'loading' } | { status: 'missing' } | { status: 'error'; message: string } | { status: 'ready'; view: ReleaseView }
+type Loaded =
+  | { status: 'loading' }
+  | { status: 'missing' }
+  | { status: 'error'; message: string }
+  // In the admin's preview the waiting page comes along, to switch to.
+  | { status: 'ready'; view: ReleaseView; coming?: Upcoming }
+  // Not out yet: the waiting page with its countdown.
+  | { status: 'coming'; coming: Upcoming }
 
-export default function ReleasePage() {
+// How often, and how many times, the page asks again once a countdown has
+// ended (the server's clock decides when the release is really out).
+const OPENING_EVERY_MS = 1500
+const OPENING_TRIES = 20
+
+// preview: the admin looks at a draft or a scheduled release as friends will get it.
+export default function ReleasePage({ preview = false }: { preview?: boolean }) {
   const { id = '' } = useParams()
   // A fresh copy for each release, so nothing of the last one lingers.
-  return <Page key={id} id={id} />
+  return <Page key={id} id={id} preview={preview} />
 }
 
-function Page({ id }: { id: string }) {
+function Page({ id, preview }: { id: string; preview: boolean }) {
   const { state } = useAuth()
   const asAdmin = state.status === 'signed-in' && state.profile.role === 'admin'
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
   const [tries, setTries] = useState(0)
+  // Counts the tries since the countdown ended; 0 while it has not.
+  const [opening, setOpening] = useState(0)
+  const [params, setParams] = useSearchParams()
+  const before = preview && params.get('page') === 'countdown'
 
   useEffect(() => {
     let cancelled = false
-    loadReleaseView(id, asAdmin).then(
-      (view) => {
-        if (!cancelled) setLoaded(view ? { status: 'ready', view } : { status: 'missing' })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const load = async (): Promise<Loaded> => {
+      if (preview) {
+        const found = await loadPreview(id)
+        return found ? { status: 'ready', view: found.view, coming: found.coming } : { status: 'missing' }
+      }
+      const view = await loadReleaseView(id, asAdmin)
+      if (view) return { status: 'ready', view }
+      // Not out. It may be on its way.
+      const coming = (await loadUpcoming()).find((release) => release.id === id)
+      return coming ? { status: 'coming', coming } : { status: 'missing' }
+    }
+    load().then(
+      (next) => {
+        if (cancelled) return
+        // The countdown ended, but the server does not hand the release out
+        // yet: the waiting page stays, and the page asks again in a moment.
+        if (opening > 0 && opening < OPENING_TRIES && next.status !== 'ready') {
+          if (next.status === 'coming') setLoaded(next)
+          timer = setTimeout(() => setOpening((count) => count + 1), OPENING_EVERY_MS)
+          return
+        }
+        setLoaded(next)
       },
       (error: unknown) => {
         if (!cancelled) setLoaded({ status: 'error', message: messageOf(error) })
@@ -46,13 +85,16 @@ function Page({ id }: { id: string }) {
     )
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
-  }, [id, asAdmin, tries])
+  }, [id, asAdmin, preview, tries, opening])
 
+  // The waiting page, when that is what is on screen.
+  const coming = loaded.status === 'coming' ? loaded.coming : before && loaded.status === 'ready' ? (loaded.coming ?? null) : null
+  const view = loaded.status === 'ready' && !coming ? loaded.view : null
   // Coming from Home, the name, cover and colors are known before the tracks arrive.
-  const release = loaded.status === 'ready' ? loaded.view.release : loaded.status === 'loading' ? knownRelease(id) : null
+  const release = view ? view.release : loaded.status === 'loading' && !preview ? knownRelease(id) : null
   const covers = useMediaLinks([release?.coverPath])
-  const view = loaded.status === 'ready' ? loaded.view : null
   const total = view ? view.tracks.reduce((sum, track) => sum + track.durationMs, 0) : 0
 
   // The songs as the player takes them. Their links are fetched ahead, so
@@ -78,8 +120,46 @@ function Page({ id }: { id: string }) {
   }
 
   return (
-    <Shell theme={release?.theme}>
+    <Shell theme={coming?.theme ?? release?.theme}>
       <main className="mx-auto flex max-w-3xl flex-col gap-10 px-5 pt-4 pb-16">
+        {preview && loaded.status === 'ready' && (
+          <aside aria-label="Preview" className="glass flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl px-4 py-3 text-sm">
+            <p className="min-w-0 flex-1 basis-56">
+              <strong>Preview.</strong> {before ? 'The page friends see while they wait for the drop.' : 'The page friends see once it is out.'}
+            </p>
+            <div role="group" aria-label="Which page" className="flex rounded-full bg-ink/10 p-1">
+              {[
+                { label: 'Before the drop', on: before, page: 'countdown' },
+                { label: 'After the drop', on: !before, page: '' },
+              ].map((choice) => (
+                <button
+                  key={choice.label}
+                  type="button"
+                  aria-pressed={choice.on}
+                  onClick={() => setParams(choice.page ? { page: choice.page } : {}, { replace: true })}
+                  className={`rounded-full px-3 py-1.5 font-medium ${choice.on ? 'bg-accent text-on-accent' : ''}`}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+            <Link to={`/admin/releases/${id}/preview`} className="underline underline-offset-4">
+              Back to editing
+            </Link>
+          </aside>
+        )}
+
+        {coming && (
+          <>
+            <ComingView coming={coming} onZero={preview ? undefined : () => setOpening((count) => count || 1)} />
+            {asAdmin && !preview && (
+              <Link to={`/admin/releases/${id}`} className="-mt-8 self-center text-sm text-muted underline underline-offset-4">
+                Edit this release
+              </Link>
+            )}
+          </>
+        )}
+
         {loaded.status === 'missing' && (
           <div className="flex flex-col items-center gap-3 py-24 text-center">
             <h1 className="text-2xl font-bold">No such release</h1>

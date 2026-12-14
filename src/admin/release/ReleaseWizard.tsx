@@ -3,15 +3,18 @@ import { Link, NavLink, Outlet, useMatch, useParams } from 'react-router'
 import { ErrorNote } from '../../components/form.tsx'
 import { messageOf } from '../../lib/errors.ts'
 import { loadRelease, STATUS_LABELS, typeLabel, type Release } from '../../lib/releases.ts'
+import { releaseState } from '../../lib/schedule.ts'
+import { cairoDateTime } from '../../lib/time.ts'
 import { plural } from '../../lib/words.ts'
 import { Chip, quietButton } from '../parts.tsx'
 import { useFlushOnLeave } from '../useFlushOnLeave.ts'
+import { useNow } from '../useNow.ts'
 import type { WizardContext } from './wizard.ts'
 import { createReleaseWork } from './work.ts'
 
 // The frame around the steps of one release: it loads the release, shows its
-// name and state, and hands it to the step on screen. Later build steps add
-// more wizard steps here (extras, audience and schedule, preview).
+// name and state, and hands it to the step on screen. A later build step adds
+// one more wizard step here (extras).
 
 type Loaded = { status: 'loading' } | { status: 'missing' } | { status: 'error'; message: string } | { status: 'ready'; release: Release }
 
@@ -21,6 +24,8 @@ const STEPS = [
   { to: '.', label: 'Basics', end: true },
   { to: 'tracks', label: 'Tracks', end: false },
   { to: 'look', label: 'Look', end: false },
+  { to: 'audience', label: 'Audience', end: false },
+  { to: 'preview', label: 'Preview', end: false },
   { to: 'publish', label: 'Publish', end: false },
 ]
 
@@ -97,6 +102,7 @@ function Wizard({ id }: { id: string }) {
 }
 
 function Steps({ release, update }: { release: Release; update: (saved: Partial<Release>) => void }) {
+  const now = useNow()
   // One for as long as this release is open.
   const [work] = useState(() => createReleaseWork(release.id, release.type, (type) => update({ type })))
 
@@ -124,6 +130,8 @@ function Steps({ release, update }: { release: Release; update: (saved: Partial<
   const onTracks = useMatch('/admin/releases/:id/tracks') !== null
 
   const context: WizardContext = { release, update, work }
+  // A scheduled release whose time has come is out, whatever its status says.
+  const state = releaseState(release, now)
 
   return (
     <div className="flex flex-col gap-6">
@@ -133,20 +141,23 @@ function Steps({ release, update }: { release: Release; update: (saved: Partial<
           {release.title.trim() || 'Untitled release'}
         </h1>
         <p className="flex flex-wrap items-center gap-2 text-sm text-neutral-400">
-          <Chip tone={STATUS_TONES[release.status]}>{STATUS_LABELS[release.status]}</Chip>
+          <Chip tone={STATUS_TONES[state]}>{STATUS_LABELS[state]}</Chip>
           {typeLabel(release.type)}
-          {release.status === 'draft' ? <span>· Friends cannot see a draft.</span> : <span>· Friends can see it.</span>}
+          {state === 'draft' && <span>· Friends cannot see a draft.</span>}
+          {state === 'scheduled' && <span>· Friends see a countdown to {cairoDateTime(release.release_at ?? '')} (Cairo time).</span>}
+          {state === 'live' && <span>· Friends can see it.</span>}
         </p>
       </div>
 
-      <nav aria-label="Steps of this release" className="flex gap-2">
+      {/* Six steps do not fit side by side on a phone: there they stand in two rows of three. */}
+      <nav aria-label="Steps of this release" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
         {STEPS.map((step) => (
           <NavLink
             key={step.label}
             to={step.to}
             end={step.end}
             className={({ isActive }) =>
-              `flex-1 rounded-xl border px-1 py-2.5 text-center text-sm font-medium ${
+              `rounded-xl border px-1 py-2.5 text-center text-sm font-medium ${
                 isActive ? 'border-emerald-400 bg-emerald-500/10 text-emerald-300' : 'border-neutral-700 text-neutral-300'
               }`
             }

@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue, the release themes, the player and the lyrics. No server is contacted
+// tracklist, the upload queue, the release themes, the player, the lyrics and the drop times. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -37,6 +37,7 @@ import {
   toPlain,
 } from '../../src/lib/lyrics.ts'
 import { inspectMp3 } from '../../src/lib/mp3.ts'
+import { cairoFields, cairoInstant, countdown, plannedAt, releaseState, SCHEDULE_AHEAD_MS, TEASER_MAX } from '../../src/lib/schedule.ts'
 import { extractPalette, PALETTE_SIZE } from '../../src/lib/palette.ts'
 import { allSaved, createSaver } from '../../src/lib/saver.ts'
 import {
@@ -1188,6 +1189,31 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
 
   check('a line reads from the side its first letter says', directionOf('آخر سطر') === 'rtl' && directionOf('"يا ليل" yeah') === 'rtl' && directionOf('Hello يا') === 'ltr' && directionOf('123 ...') === 'ltr' && directionOf('שלום') === 'rtl' && directionOf('') === 'ltr')
   check('the editor shows times to a tenth of a second', stamp(0) === '0:00.0' && stamp(4.57) === '0:04.6' && stamp(59.96) === '1:00.0' && stamp(125.31) === '2:05.3')
+}
+
+// ---------------------------------------------------------------------------
+// Drop times (step 1.9): where a release stands, Cairo clock times, countdowns.
+{
+  const show = (value) => JSON.stringify(value)
+  const at = (iso) => new Date(iso).getTime()
+  const noon = at('2026-12-20T12:00:00Z')
+
+  check('a draft is a draft, whatever its drop time', releaseState({ status: 'draft', release_at: null }, noon) === 'draft' && releaseState({ status: 'draft', release_at: '2026-12-01T00:00:00Z' }, noon) === 'draft')
+  check('a scheduled release is waiting until its time, and out from that moment on', releaseState({ status: 'scheduled', release_at: '2026-12-20T12:00:01Z' }, noon) === 'scheduled' && releaseState({ status: 'scheduled', release_at: '2026-12-20T12:00:00Z' }, noon) === 'live')
+  check('a release published by hand is out, also when this device’s clock runs behind the server’s', releaseState({ status: 'live', release_at: '2026-12-20T12:00:03Z' }, noon) === 'live' && releaseState({ status: 'live', release_at: '2026-12-19T00:00:00Z' }, noon) === 'live')
+  check('a draft is planned for its drop time only when that is still ahead', plannedAt({ status: 'draft', release_at: '2026-12-25T19:00:00Z' }, noon) === '2026-12-25T19:00:00Z' && plannedAt({ status: 'draft', release_at: '2026-12-01T19:00:00Z' }, noon) === null && plannedAt({ status: 'draft', release_at: null }, noon) === null && plannedAt({ status: 'scheduled', release_at: '2026-12-25T19:00:00Z' }, noon) === null)
+
+  check('a winter evening in Cairo is two hours ahead of world time', cairoInstant('2026-12-20', '21:00') === Date.UTC(2026, 11, 20, 19, 0), new Date(cairoInstant('2026-12-20', '21:00')).toISOString())
+  check('a summer evening in Cairo is three hours ahead (summer time)', cairoInstant('2026-07-01', '21:00') === Date.UTC(2026, 6, 1, 18, 0), new Date(cairoInstant('2026-07-01', '21:00')).toISOString())
+  check('a moment is shown as Cairo date and time', show(cairoFields(Date.UTC(2026, 11, 20, 19, 0))) === show({ date: '2026-12-20', time: '21:00' }) && show(cairoFields(Date.UTC(2026, 6, 1, 18, 5))) === show({ date: '2026-07-01', time: '21:05' }))
+  check('midnight in Cairo belongs to the new day and reads 00:00', show(cairoFields(Date.UTC(2026, 11, 20, 22, 0))) === show({ date: '2026-12-21', time: '00:00' }) && cairoInstant('2026-12-21', '00:00') === Date.UTC(2026, 11, 20, 22, 0))
+  const days = ['2026-01-15', '2026-04-23', '2026-04-25', '2026-08-09', '2026-10-29', '2026-10-31', '2027-02-28', '2028-02-29']
+  check('date and time survive the trip there and back, through the year', days.every((day) => ['00:30', '03:15', '12:00', '23:59'].every((time) => { const fields = cairoFields(cairoInstant(day, time)); return fields.date === day && fields.time === time })))
+  check('what is not a real date or time is refused', cairoInstant('2026-02-30', '10:00') === null && cairoInstant('2026-13-01', '10:00') === null && cairoInstant('2026-12-20', '24:00') === null && cairoInstant('2026-12-20', '10:60') === null && cairoInstant('20 Dec', '9pm') === null && cairoInstant('', '') === null)
+
+  check('a countdown splits the time left into days, hours, minutes and seconds', show(countdown(((1 * 24 + 1) * 3600 + 61) * 1000)) === show({ days: 1, hours: 1, minutes: 1, seconds: 1, over: false }) && show(countdown(59_000)) === show({ days: 0, hours: 0, minutes: 0, seconds: 59, over: false }))
+  check('it counts whole seconds, rounded up, and reaches zero exactly at the drop', countdown(1).seconds === 1 && !countdown(1).over && countdown(1000).seconds === 1 && countdown(1001).seconds === 2 && countdown(0).over && show(countdown(-5000)) === show({ days: 0, hours: 0, minutes: 0, seconds: 0, over: true }))
+  check('the teaser text has a limit', TEASER_MAX === 280 && SCHEDULE_AHEAD_MS > 60_000)
 }
 
 const failed = results.filter((passed) => !passed).length

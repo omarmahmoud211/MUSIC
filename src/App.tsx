@@ -39,6 +39,16 @@ export default function App() {
           }
         />
 
+        {/* The admin only. A draft or a scheduled release, as friends will see it. */}
+        <Route
+          path="/preview/:id"
+          element={
+            <RequireAdmin>
+              <ReleasePage preview />
+            </RequireAdmin>
+          }
+        />
+
         {/* The admin only */}
         <Route
           path="/admin/*"

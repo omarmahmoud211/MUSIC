@@ -4,9 +4,11 @@ import { ErrorNote } from '../components/form.tsx'
 import { messageOf } from '../lib/errors.ts'
 import { mediaLinks } from '../lib/media.ts'
 import { createDraft, deleteRelease, loadReleases, STATUS_LABELS, typeLabel, type ReleaseSummary } from '../lib/releases.ts'
-import { cairoDate } from '../lib/time.ts'
+import { releaseState } from '../lib/schedule.ts'
+import { cairoDate, cairoDateTime } from '../lib/time.ts'
 import { plural } from '../lib/words.ts'
 import { card, Chip, Confirm, dangerButton, quietButton } from './parts.tsx'
+import { useNow } from './useNow.ts'
 
 // The admin's Releases screen: every release, drafts included, newest first.
 // "New release" starts a draft and opens the wizard on it.
@@ -129,7 +131,10 @@ function ReleaseCard({
 }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
+  const now = useNow()
   const title = release.title.trim()
+  // A scheduled release whose time has come is out, whatever its status says.
+  const state = releaseState(release, now)
   const address = `/admin/releases/${release.id}`
 
   const remove = async () => {
@@ -164,11 +169,15 @@ function ReleaseCard({
             <span className={`truncate font-semibold ${title ? '' : 'text-neutral-500'}`} dir="auto">
               {title || 'Untitled release'}
             </span>
-            <Chip tone={STATUS_TONES[release.status]}>{STATUS_LABELS[release.status]}</Chip>
+            <Chip tone={STATUS_TONES[state]}>{STATUS_LABELS[state]}</Chip>
           </p>
           <p className="text-sm text-neutral-400">
             {typeLabel(release.type)} · {release.tracks === 0 ? 'no tracks yet' : plural(release.tracks, 'track', 'tracks')} ·{' '}
-            {release.status !== 'draft' && release.release_at ? `out since ${cairoDate(release.release_at)}` : `started ${cairoDate(release.created_at)}`}
+            {state === 'live' && release.release_at
+              ? `out since ${cairoDate(release.release_at)}`
+              : state === 'scheduled' && release.release_at
+                ? `drops ${cairoDateTime(release.release_at)} (Cairo)`
+                : `started ${cairoDate(release.created_at)}`}
           </p>
         </div>
       </div>

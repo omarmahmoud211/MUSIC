@@ -428,7 +428,31 @@ export type Database = {
         Args: { p_release_id: string; p_song_ids: string[] }
         Returns: undefined
       }
+      schedule_release: {
+        Args: { p_release_at: string; p_release_id: string }
+        Returns: string
+      }
+      set_audience: {
+        Args: {
+          p_mode: Database["public"]["Enums"]["audience_mode"]
+          p_release_id: string
+          p_user_ids: string[]
+        }
+        Returns: number
+      }
       unpublish_release: { Args: { p_release_id: string }; Returns: boolean }
+      upcoming_releases: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          palette: Json
+          release_at: string
+          server_now: string
+          teaser_text: string
+          theme: Json
+          track_count: number
+        }[]
+      }
     }
     Enums: {
       audience_mode: "everyone" | "selected"

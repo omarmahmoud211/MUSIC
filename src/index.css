@@ -147,6 +147,15 @@ input::-ms-reveal {
   }
 }
 
+/* Numbers cut from metal: light on top, taking on the accent color toward the
+   foot. Used for the countdown. */
+.metal-text {
+  background: linear-gradient(180deg, var(--ink) 25%, color-mix(in oklab, var(--ink) 45%, var(--accent)) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 /* Polished metal in the accent color: a light edge on top, a darker foot, and
    a shine that turns with the pointer. */
 .metal {
