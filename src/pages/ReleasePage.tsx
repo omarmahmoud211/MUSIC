@@ -6,6 +6,7 @@ import Cover from '../components/Cover.tsx'
 import Shell from '../components/Shell.tsx'
 import { useMediaLinks } from '../components/useMediaLinks.ts'
 import { LockedRow } from '../extras/parts.tsx'
+import DropRoom from '../friends/DropRoom.tsx'
 import { ExtraRows, GoalBars } from '../extras/ReleaseExtras.tsx'
 import { unlocks, useExtras } from '../extras/unlocks.ts'
 import type { Credit } from '../lib/credits.ts'
@@ -59,6 +60,9 @@ const OPENING_EVERY_MS = 1500
 const OPENING_TRIES = 20
 
 // preview: the admin looks at a draft or a scheduled release as friends will get it.
+// How long after a drop the people on its page still see each other.
+const DROP_PARTY_MS = 30 * 60 * 1000
+
 export default function ReleasePage({ preview = false }: { preview?: boolean }) {
   const { id = '' } = useParams()
   // A fresh copy for each release, so nothing of the last one lingers.
@@ -72,6 +76,7 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
   const [tries, setTries] = useState(0)
   // Counts the tries since the countdown ended; 0 while it has not.
   const [opening, setOpening] = useState(0)
+  const [openedAt] = useState(() => Date.now())
   const [params, setParams] = useSearchParams()
   const before = preview && params.get('page') === 'countdown'
   // The overlay that is on over the page, if any.
@@ -370,6 +375,9 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
             )}
           </>
         )}
+
+        {/* The drop party: while waiting, and for the first half hour after. */}
+        {!preview && (coming || (view && view.release.releaseAt && openedAt - Date.parse(view.release.releaseAt) < DROP_PARTY_MS)) && <DropRoom releaseId={id} />}
 
         {loaded.status === 'missing' && (
           <div className="flex flex-col items-center gap-3 py-24 text-center">
