@@ -150,6 +150,9 @@ try {
   const playLabel = (where) => page.js(`document.querySelector(${show(where)})?.querySelector('button[aria-label="Play"], button[aria-label="Pause"]')?.getAttribute('aria-label') ?? ''`)
   const press = (where, label) => page.clickSelector(`${where} button[aria-label=${show(label)}]`)
   const titleIn = (where) => textOf(`${where} h1`)
+  // Whether a background has a shade that runs from left to right. (The
+  // built site writes "to right" as "90deg": the same direction.)
+  const sideways = (background) => background.includes('to right') || background.includes('90deg')
   const sounding = () => page.waitFor(async () => (await page.js('navigator.mediaSession.playbackState')) === 'playing')
   // A key pressed with nothing in particular in focus.
   const key = (name, on = 'document.body') => page.js(`${on}.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: ${show(name)} }))`)
@@ -274,7 +277,7 @@ try {
   await page.waitFor(async () => (await clip(VIDEO)).covers)
   let seen = await clip(VIDEO)
   check('silent, over and over, filling the whole screen', seen !== null && seen.muted && seen.loop && seen.covers && seen.fit === 'cover' && seen.width === 360 && (await runs(VIDEO)), show(seen))
-  check('under a shade that is darkest at the foot, so the words and buttons stay readable', (await attr(`${NOW} [data-loop-shade]`, 'data-loop-shade')) === 'light' && (await css(`${NOW} [data-loop-shade]`, 'backgroundImage')).endsWith('rgba(0, 0, 0, 0.86))') && !(await css(`${NOW} [data-loop-shade]`, 'backgroundImage')).includes('to right'), await css(`${NOW} [data-loop-shade]`, 'backgroundImage'))
+  check('under a shade that is darkest at the foot, so the words and buttons stay readable', (await attr(`${NOW} [data-loop-shade]`, 'data-loop-shade')) === 'light' && (await css(`${NOW} [data-loop-shade]`, 'backgroundImage')).endsWith('rgba(0, 0, 0, 0.86))') && !sideways(await css(`${NOW} [data-loop-shade]`, 'backgroundImage')), await css(`${NOW} [data-loop-shade]`, 'backgroundImage'))
   check('the video takes the visualizer\'s place', !(await exists(CANVAS)) && !(await exists(`${NOW} .drift`)))
   check('the big cover makes room for it: the cover sits small beside the title', (await exists(`${NOW} [data-cover="away"]`)) && show(await coverWidths(NOW)) === show([56]), show(await coverWidths(NOW)))
   check('the time bar is still the waveform', await exists(`${SEEK}[data-wave]`))
@@ -393,7 +396,7 @@ try {
   await press(STAGE, 'Leave immersive mode')
   await page.waitFor(async () => !(await exists(STAGE)))
   check('back in the player the video still plays, and the words are a choice again', (await exists(`${NOW} video[data-loop-video="playing"]`)) && (await attr(`${NOW} [data-loop-shade]`, 'data-loop-shade')) === 'light' && (await page.has('Lyrics')))
-  check('on a laptop the shade is dark at the side, where the title and buttons stand there', (await css(`${NOW} [data-loop-shade]`, 'backgroundImage')).includes('to right'), await css(`${NOW} [data-loop-shade]`, 'backgroundImage'))
+  check('on a laptop the shade is dark at the side, where the title and buttons stand there', sideways(await css(`${NOW} [data-loop-shade]`, 'backgroundImage')), await css(`${NOW} [data-loop-shade]`, 'backgroundImage'))
   await page.sleep(500)
   await page.shot('loopvideo-8-now-playing-laptop')
   await press(NOW, 'Pause')
