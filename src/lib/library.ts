@@ -121,6 +121,15 @@ export async function loadReleaseView(id: string, asAdmin: boolean): Promise<Rel
   }
 }
 
+// The credits of one song and of the release it is played from, for the
+// Credits sheet of the player.
+export async function loadPlayingCredits(songId: string, releaseId: string): Promise<{ song: Credit[]; release: Credit[] }> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.from('credits').select('*').or(`song_id.eq.${songId},release_id.eq.${releaseId}`).order('position').order('id')
+  if (error) throw explain(error, 'load the credits')
+  return { song: data.filter((credit) => credit.song_id === songId), release: data.filter((credit) => credit.release_id === releaseId) }
+}
+
 // "5-track EP", "Single", "12-track album"
 export function describeRelease(type: ReleaseType, tracks: number): string {
   if (type === 'single') return tracks > 1 ? `${tracks}-track single` : 'Single'

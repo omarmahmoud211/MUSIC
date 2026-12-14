@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue and the release themes. No server is contacted
+// tracklist, the upload queue, the release themes and the player. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -29,6 +29,9 @@ import { buildTheme, contrast, DEFAULT_THEME, luminance, picksOf, READABLE, them
 import { createTracklist } from '../../src/lib/tracklist.ts'
 import { createTrackQueue } from '../../src/lib/trackQueue.ts'
 import { plural } from '../../src/lib/words.ts'
+import { clock } from '../../src/player/clock.ts'
+import { CANNOT_PLAY, createPlayer, NOT_AVAILABLE } from '../../src/player/player.ts'
+import { following, nextRepeat, playOrder, preceding, upNext } from '../../src/player/queue.ts'
 import { wavFile } from './lib/songs.mjs'
 
 const results = []
@@ -778,6 +781,333 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   )
   const variables = themeVariables(auto)
   check('the page gets seven colors', Object.keys(variables).length === 7 && variables['--page'] === auto.background && variables['--ink'] === auto.text && variables['--on-accent'] === auto.onAccent, show(variables))
+}
+
+// ---------------------------------------------------------------------------
+// The player (step 1.7): the play order, and the engine run with a stand-in
+// for the sound element and for the signed links.
+{
+  const show = (value) => JSON.stringify(value)
+  check('the repeat button goes off, all, one, off', show([nextRepeat('off'), nextRepeat('all'), nextRepeat('one')]) === show(['all', 'one', 'off']))
+  check('without shuffle the order is the release order', show(playOrder(4, false, 2)) === show([0, 1, 2, 3]))
+  let allFine = true
+  for (let round = 0; round < 200; round++) {
+    const length = 2 + (round % 9)
+    const first = round % length
+    const order = playOrder(length, true, first)
+    if (order[0] !== first || order.length !== length || new Set(order).size !== length) allFine = false
+  }
+  check('with shuffle the chosen song comes first and every song plays once', allFine)
+  const mixes = new Set(Array.from({ length: 40 }, () => show(playOrder(6, true, 0))))
+  check('shuffle really mixes', mixes.size > 10, mixes.size)
+  check('a queue of one song stays as it is', show(playOrder(1, true, 0)) === '[0]' && show(playOrder(0, true, 0)) === '[]')
+
+  const order = [2, 0, 1]
+  check('after a song comes the next in the order', following(order, 2, 'off', true) === 0 && following(order, 0, 'off', false) === 1)
+  check('the last song ends the music with repeat off', following(order, 1, 'off', true) === null && following(order, 1, 'off', false) === null)
+  check('with repeat all the order starts again', following(order, 1, 'all', true) === 2 && preceding(order, 2, 'all') === 1)
+  check('with repeat one a song that ends plays again, but Next moves on', following(order, 0, 'one', true) === 0 && following(order, 0, 'one', false) === 1 && following(order, 1, 'one', false) === 2)
+  check('Previous goes one back, and nowhere from the first song', preceding(order, 0, 'off') === 2 && preceding(order, 2, 'off') === null)
+  check('what is up next follows the order', show(upNext(order, 2)) === '[0,1]' && show(upNext(order, 1)) === '[]' && following([], 0, 'all', true) === null)
+
+  // A stand-in for the browser's sound element.
+  const fakeSound = () => {
+    const listeners = {}
+    let address = ''
+    const sound = {
+      currentTime: 0,
+      duration: NaN,
+      ended: false,
+      plays: 0,
+      pauses: 0,
+      // Set to the name of an error to make play() refuse.
+      refuse: null,
+      get src() {
+        return address
+      },
+      set src(value) {
+        address = value
+        sound.currentTime = 0
+        sound.ended = false
+        sound.duration = NaN
+      },
+      addEventListener: (type, listener) => (listeners[type] ??= []).push(listener),
+      emit: (type) => (listeners[type] ?? []).forEach((listener) => listener()),
+      play() {
+        sound.plays += 1
+        if (!sound.refuse) return Promise.resolve()
+        const error = new Error('refused')
+        error.name = sound.refuse
+        return Promise.reject(error)
+      },
+      pause() {
+        sound.pauses += 1
+        sound.emit('pause')
+      },
+      load() {},
+      removeAttribute: (name) => {
+        if (name === 'src') address = ''
+      },
+      // The song starts sounding.
+      sounds(duration = 180) {
+        sound.duration = duration
+        sound.emit('playing')
+      },
+      // The song plays to its end.
+      finish() {
+        sound.currentTime = sound.duration
+        sound.ended = true
+        sound.emit('pause')
+        sound.emit('ended')
+      },
+    }
+    return sound
+  }
+  // A stand-in for the signed links. `missing` files get no link; `broken` makes the server fail.
+  const fakeLinks = () => {
+    const known = new Map()
+    const links = {
+      asked: [],
+      forgotten: [],
+      missing: new Set(),
+      broken: false,
+      known: (path) => known.get(path) ?? null,
+      async get(paths) {
+        links.asked.push(...paths)
+        if (links.broken) throw new Error('No connection.')
+        const found = new Map()
+        for (const path of paths) {
+          if (links.missing.has(path)) continue
+          known.set(path, `link:${path}#${links.asked.length}`)
+          found.set(path, known.get(path))
+        }
+        return found
+      },
+      forget(path) {
+        links.forgotten.push(path)
+        known.delete(path)
+      },
+    }
+    return links
+  }
+  const song = (n) => ({
+    songId: `song-${n}`,
+    versionId: `mix-${n}`,
+    title: `Song ${n}`,
+    features: [],
+    durationMs: 180000,
+    audioPath: `songs/song-${n}/mix-${n}/audio.mp3`,
+    releaseId: 'release',
+    releaseTitle: 'Release',
+    coverPath: null,
+    theme: DEFAULT_THEME,
+  })
+  const three = [song(0), song(1), song(2)]
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+  const setUp = () => {
+    const sound = fakeSound()
+    const links = fakeLinks()
+    const player = createPlayer({ sound, links })
+    return { sound, links, player, state: () => player.store.getState() }
+  }
+  // A player that is playing the first of three songs.
+  const playing = async () => {
+    const all = setUp()
+    all.player.playQueue(three)
+    await tick()
+    all.sound.sounds()
+    await tick()
+    return all
+  }
+
+  {
+    const { sound, links, player, state } = setUp()
+    check('before anything is played the player is idle', state().status === 'idle' && state().index === -1 && show(player.position()) === show({ time: 0, duration: 0 }))
+    player.toggle()
+    player.next()
+    player.previous()
+    player.seek(10)
+    check('its buttons do nothing then', state().status === 'idle' && sound.plays === 0)
+    player.playQueue(three)
+    check('a queue starts loading its first song', state().status === 'loading' && state().index === 0 && state().queue.length === 3 && sound.src === '')
+    check('the time bar already knows the length of the song', show(player.position()) === show({ time: 0, duration: 180 }))
+    await tick()
+    check('the link arrives and the song is started', sound.src.startsWith(`link:${three[0].audioPath}`) && sound.plays === 1 && state().status === 'loading', sound.src)
+    sound.sounds(181.5)
+    check('once sound comes out the player says playing', state().status === 'playing')
+    await tick()
+    check('the link of the next song is fetched ahead of time', links.known(three[1].audioPath) !== null && links.known(three[2].audioPath) === null, show(links.asked))
+    sound.currentTime = 42
+    check('the time bar reads the sound itself', show(player.position()) === show({ time: 42, duration: 181.5 }))
+
+    sound.finish()
+    check('a song that ends starts the next one in the same breath', state().index === 1 && sound.src.startsWith(`link:${three[1].audioPath}`) && sound.plays === 2 && state().status === 'loading', `${state().index} ${sound.src} ${sound.plays}`)
+    sound.sounds()
+    await tick()
+    sound.finish()
+    sound.sounds()
+    check('and so on to the last song', state().index === 2 && state().status === 'playing')
+    sound.finish()
+    check('the end of the queue stops the music on the last song', state().index === 2 && state().status === 'paused' && sound.plays === 3)
+    player.toggle()
+    check('play then starts the last song again', sound.plays === 4 && state().index === 2 && state().status === 'loading' && sound.currentTime === 0)
+  }
+
+  {
+    const { sound, player, state } = await playing()
+    player.toggle()
+    check('pause stops the sound', state().status === 'paused' && sound.pauses === 1)
+    player.toggle()
+    check('play carries on with the same song, without loading it again', sound.plays === 2 && state().status === 'loading' && state().index === 0)
+    sound.sounds()
+    sound.emit('pause')
+    check('a pause that comes from the phone shows as paused', state().status === 'paused')
+    player.play()
+    sound.sounds()
+    sound.emit('waiting')
+    check('a slow connection shows as loading', state().status === 'loading')
+    sound.emit('playing')
+    check('and as playing again when the sound is back', state().status === 'playing')
+
+    player.next()
+    check('Next goes to the second song', state().index === 1 && sound.plays === 4)
+    sound.sounds()
+    sound.currentTime = 2
+    player.previous()
+    check('Previous in the first seconds goes back one song', state().index === 0)
+    sound.sounds()
+    sound.currentTime = 50
+    player.previous()
+    check('Previous later on starts the song again', state().index === 0 && sound.currentTime === 0 && state().status === 'playing')
+    player.previous()
+    check('Previous on the first song starts it again', state().index === 0 && sound.currentTime === 0)
+    player.jumpTo(2)
+    sound.sounds()
+    check('a song of the queue can be picked', state().index === 2 && state().status === 'playing')
+    player.next()
+    check('Next on the last song does nothing', state().index === 2 && state().status === 'playing')
+    player.jumpTo(7)
+    check('a song that is not in the queue cannot be picked', state().index === 2)
+
+    player.seek(60)
+    check('seeking moves the sound', sound.currentTime === 60)
+    player.seek(999)
+    check('seeking past the end stops just before it', sound.currentTime === 179.75, sound.currentTime)
+    player.seek(-5)
+    check('seeking before the start goes to the start', sound.currentTime === 0)
+    const jumps = state().jumps
+    sound.emit('seeked')
+    check('a jump in the song is counted, so a paused time bar draws itself again', state().jumps === jumps + 1)
+    check('the clock of the time bar never rounds up', show([clock(0), clock(59.9), clock(60), clock(187.4), clock(3725), clock(-3)]) === show(['0:00', '0:59', '1:00', '3:07', '1:02:05', '0:00']), show([clock(59.9), clock(3725)]))
+  }
+
+  {
+    const { sound, player, state } = await playing()
+    player.cycleRepeat()
+    player.cycleRepeat()
+    check('the repeat button is remembered', state().repeat === 'one')
+    sound.finish()
+    check('with repeat one the song plays again', state().index === 0 && sound.plays === 2 && state().status === 'loading')
+    sound.sounds()
+    player.cycleRepeat()
+    player.cycleRepeat()
+    player.jumpTo(2)
+    sound.sounds()
+    sound.finish()
+    check('with repeat all the queue starts again after the last song', state().repeat === 'all' && state().index === 0 && state().status === 'loading')
+    sound.sounds()
+    player.previous()
+    check('and Previous on the first song goes to the last', state().index === 2)
+  }
+
+  {
+    const { sound, player, state } = await playing()
+    player.jumpTo(1)
+    sound.sounds()
+    player.toggleShuffle()
+    check('shuffle keeps the song that is playing and mixes the rest', state().shuffle && state().order[0] === 1 && show([...state().order].sort()) === '[0,1,2]' && state().index === 1 && sound.plays === 2, show(state().order))
+    player.toggleShuffle()
+    check('shuffle off gives the release order back', !state().shuffle && show(state().order) === '[0,1,2]' && state().index === 1)
+    player.playQueue(three, { shuffle: true })
+    check('a shuffled start plays any song first', state().order[0] === state().index && state().shuffle)
+    player.playQueue(three, { index: 2 })
+    check('shuffle stays on for the next queue, starting at the tapped song', state().shuffle && state().index === 2 && state().order[0] === 2)
+    player.playQueue([])
+    check('an empty queue changes nothing', state().queue.length === 3 && state().index === 2)
+  }
+
+  {
+    const { sound, links, player, state } = setUp()
+    player.playQueue(three)
+    player.pause()
+    await tick()
+    check('paused before the song arrived: it stays quiet', sound.plays === 0 && state().status === 'paused' && sound.src !== '')
+    player.toggle()
+    check('and play starts it', sound.plays === 1 && state().status === 'loading')
+
+    const late = setUp()
+    late.player.playQueue(three)
+    late.player.jumpTo(2)
+    await tick()
+    check('an answer for a song that is no longer wanted is dropped', late.state().index === 2 && late.sound.src.startsWith(`link:${three[2].audioPath}`) && late.sound.plays === 1, late.sound.src)
+
+    const gone = setUp()
+    gone.links.missing.add(three[0].audioPath)
+    gone.player.playQueue(three)
+    await tick()
+    check('a song without a link says it is not available', gone.state().status === 'failed' && gone.state().message === NOT_AVAILABLE && gone.sound.plays === 0)
+    gone.links.missing.clear()
+    gone.player.toggle()
+    await tick()
+    check('play tries it again', gone.sound.plays === 1 && gone.state().status === 'loading' && gone.state().message === null)
+
+    const offline = setUp()
+    offline.links.broken = true
+    offline.player.playQueue(three)
+    await tick()
+    check('no connection is said in words', offline.state().status === 'failed' && offline.state().message === 'No connection.')
+    void links
+  }
+
+  {
+    const { sound, links, player, state } = await playing()
+    sound.currentTime = 75
+    sound.emit('timeupdate')
+    const before = sound.src
+    sound.emit('error')
+    check('a link that stopped working is dropped and a new one asked for', links.forgotten.includes(three[0].audioPath) && state().status === 'loading' && state().index === 0)
+    await tick()
+    check('the song carries on where it was', sound.src !== before && sound.src.startsWith(`link:${three[0].audioPath}`) && sound.currentTime === 75 && sound.plays === 2, `${sound.src} ${sound.currentTime}`)
+    sound.emit('error')
+    await tick()
+    sound.emit('error')
+    await tick()
+    check('after two more tries it gives up and says so', state().status === 'failed' && state().message === CANNOT_PLAY && sound.plays === 3, `${state().status} ${sound.plays}`)
+    player.toggle()
+    await tick()
+    check('play tries once more, from the same place', sound.plays === 4 && sound.currentTime === 75 && state().status === 'loading')
+    sound.sounds()
+    check('and it plays', state().status === 'playing' && state().message === null)
+
+    player.stop()
+    check('stop empties the player', state().status === 'idle' && state().queue.length === 0 && state().index === -1 && sound.src === '' && show(player.position()) === show({ time: 0, duration: 0 }))
+    sound.emit('ended')
+    sound.emit('error')
+    check('and what the sound still reports is ignored', state().status === 'idle')
+  }
+
+  {
+    const { sound, player, state } = setUp()
+    sound.refuse = 'NotAllowedError'
+    player.playQueue(three)
+    await tick()
+    await tick()
+    check('a browser that wants a tap first leaves the song ready and paused', state().status === 'paused' && sound.src !== '' && state().message === null)
+    sound.refuse = null
+    player.toggle()
+    sound.sounds()
+    check('the play button then starts it', state().status === 'playing' && sound.plays === 2)
+  }
 }
 
 const failed = results.filter((passed) => !passed).length

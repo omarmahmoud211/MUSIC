@@ -5,9 +5,13 @@ import Cover from '../components/Cover.tsx'
 import Shell from '../components/Shell.tsx'
 import { useMediaLinks } from '../components/useMediaLinks.ts'
 import { messageOf } from '../lib/errors.ts'
-import { describeRelease, loadLibrary, type LibraryRelease } from '../lib/library.ts'
+import { describeRelease, loadLibrary, loadReleaseView, type LibraryRelease } from '../lib/library.ts'
+import { mediaLinks } from '../lib/media.ts'
 import { typeLabel } from '../lib/releaseInfo.ts'
 import { ownDate } from '../lib/time.ts'
+import { playerTracks } from '../player/app.ts'
+import type { PlayerTrack } from '../player/player.ts'
+import { PlayReleaseButton } from '../player/ui/ReleaseButtons.tsx'
 
 // The first screen after logging in: the newest release, big and in its own
 // colors, and under it every release that is out. Later steps add the
@@ -39,6 +43,28 @@ export default function Home() {
   const releases = loaded.status === 'ready' ? loaded.releases : []
   const covers = useMediaLinks(releases.map((release) => release.coverPath))
   const newest = releases.at(0)
+  const newestId = newest?.id
+
+  // The songs of the newest release are fetched ahead, with their links, so
+  // that its Play button starts the music the moment it is tapped (a phone
+  // only lets sound start right inside a tap).
+  const [ready, setReady] = useState<{ id: string; tracks: PlayerTrack[] } | null>(null)
+  useEffect(() => {
+    if (!newestId) return
+    let cancelled = false
+    loadReleaseView(newestId, asAdmin).then(
+      (view) => {
+        if (cancelled || !view) return
+        const tracks = playerTracks(view.release, view.tracks)
+        setReady({ id: newestId, tracks })
+        void mediaLinks(tracks.map((track) => track.audioPath)).catch(() => undefined)
+      },
+      () => undefined,
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [newestId, asAdmin])
 
   return (
     <Shell theme={newest?.theme}>
@@ -75,20 +101,25 @@ export default function Home() {
 
         {newest && (
           <section aria-labelledby="newest-title" className="flex flex-col items-center gap-6 sm:flex-row sm:items-end sm:gap-8">
-            <Link to={`/release/${newest.id}`} tabIndex={-1} aria-hidden="true" className="w-full max-w-72 shrink-0 sm:w-64">
+            <Link to={`/release/${newest.id}`} tabIndex={-1} aria-hidden="true" className="react react-soft relative block w-full max-w-72 shrink-0 rounded-xl sm:w-64">
+              {/* The cover throws its color onto the page under it. */}
+              <span aria-hidden="true" className="absolute inset-6 -z-10 translate-y-8 rounded-full bg-accent/35 blur-3xl" />
               <Cover src={newest.coverPath ? covers.get(newest.coverPath) : undefined} eager />
             </Link>
             <div className="flex min-w-0 flex-col items-center gap-3 text-center sm:items-start sm:text-left">
               <p className="text-xs font-semibold tracking-[0.2em] text-accent uppercase">Latest release</p>
-              <h1 id="newest-title" className="text-3xl font-bold break-words sm:text-5xl" dir="auto">
+              <h1 id="newest-title" className="text-4xl font-extrabold tracking-tight break-words sm:text-6xl" dir="auto">
                 {newest.title}
               </h1>
               <p className="text-muted">
                 {describeRelease(newest.type, newest.tracks)} · {ownDate(newest.releaseAt)}
               </p>
-              <Link to={`/release/${newest.id}`} className="mt-2 rounded-full bg-accent px-7 py-3 font-bold text-on-accent">
-                Open
-              </Link>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-3 sm:justify-start">
+                <PlayReleaseButton releaseId={newest.id} tracks={ready?.id === newest.id ? ready.tracks : null} />
+                <Link to={`/release/${newest.id}`} className="react glass rounded-full px-6 py-3 font-semibold">
+                  Open
+                </Link>
+              </div>
             </div>
           </section>
         )}
@@ -102,7 +133,7 @@ export default function Home() {
             <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4">
               {releases.map((release) => (
                 <li key={release.id} className="min-w-0">
-                  <Link to={`/release/${release.id}`} className="flex flex-col gap-2 rounded-xl">
+                  <Link to={`/release/${release.id}`} className="react react-soft flex flex-col gap-2 rounded-xl">
                     <Cover src={release.coverPath ? covers.get(release.coverPath) : undefined} />
                     <span className="flex flex-col">
                       <span className="truncate font-medium" dir="auto">

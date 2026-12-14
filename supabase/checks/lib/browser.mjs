@@ -39,6 +39,10 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
     exe,
     [
       '--headless=new',
+      // The player check plays real songs: keep them silent on this computer,
+      // and out of reach of the keyboard's play and pause keys.
+      '--mute-audio',
+      '--disable-features=HardwareMediaKeyHandling,GlobalMediaControls',
       '--remote-debugging-port=0',
       `--user-data-dir=${profileDir}`,
       '--no-first-run',

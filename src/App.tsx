@@ -11,6 +11,7 @@ import Login from './pages/Login.tsx'
 import NetworkTest from './pages/NetworkTest.tsx'
 import NotFound from './pages/NotFound.tsx'
 import ReleasePage from './pages/ReleasePage.tsx'
+import PlayerDock from './player/ui/PlayerDock.tsx'
 
 // The admin panel is downloaded only when the admin opens it.
 const AdminRoutes = lazyScreen(() => import('./admin/AdminRoutes.tsx'))
@@ -57,6 +58,8 @@ export default function App() {
         <Route path="/deep-link-test" element={<DeepLinkTest />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
+      {/* The music goes on from screen to screen. */}
+      <PlayerDock />
     </AuthProvider>
   )
 }

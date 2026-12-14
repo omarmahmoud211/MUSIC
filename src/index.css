@@ -90,3 +90,290 @@ body {
 input::-ms-reveal {
   display: none;
 }
+
+/* ---------------------------------------------------------------------------
+   Glass and metal: the look of everything that floats above the page (the top
+   bar, the mini player, menus, sheets, round buttons) and of the one button
+   pressed most, play. Lists and words lie straight on the page, without glass.
+
+   Each color comes from the page's own seven, so glass is tinted by the cover
+   of the release on show. Each rule first gives a plain color for a browser
+   that cannot mix colors yet. */
+
+/* Where the pointer or the finger is on a button (set by src/lib/reactive.ts),
+   and how far the shine of a metal button has turned. */
+@property --shine-turn {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+/* See-through glass for small things on a calm background: round buttons, pills. */
+.glass {
+  background-color: rgb(255 255 255 / 0.1);
+  background-color: color-mix(in oklab, var(--ink) 11%, transparent);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-color: color-mix(in oklab, var(--ink) 16%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.16),
+    inset 0 -1px 0 rgb(0 0 0 / 0.12);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+}
+
+/* Thicker glass for things with words on them that float over anything (the
+   mini player over covers, a menu over a list). It keeps most of the card
+   color, which the theme guarantees words can be read on. */
+.glass-thick {
+  background-color: var(--surface);
+  background-color: color-mix(in oklab, var(--surface) 74%, transparent);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-color: color-mix(in oklab, var(--ink) 16%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    0 18px 40px -16px rgb(0 0 0 / 0.7);
+  -webkit-backdrop-filter: blur(28px) saturate(1.7);
+  backdrop-filter: blur(28px) saturate(1.7);
+}
+/* Without blur behind it, thick glass must hide what is under it by itself. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-thick {
+    background-color: var(--surface);
+  }
+}
+
+/* Polished metal in the accent color: a light edge on top, a darker foot, and
+   a shine that turns with the pointer. */
+.metal {
+  color: var(--on-accent);
+  background-color: var(--accent);
+  background-image:
+    conic-gradient(
+      from calc(200deg + var(--shine-turn)) at 50% 50%,
+      rgb(255 255 255 / 0.3),
+      rgb(255 255 255 / 0) 18%,
+      rgb(0 0 0 / 0.14) 42%,
+      rgb(255 255 255 / 0.22) 58%,
+      rgb(255 255 255 / 0) 78%,
+      rgb(255 255 255 / 0.3)
+    ),
+    linear-gradient(180deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0) 45%, rgb(0 0 0 / 0.16));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    inset 0 -1px 0 rgb(0 0 0 / 0.28),
+    0 10px 26px -10px var(--accent);
+  transition:
+    --shine-turn 500ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1.5);
+}
+
+/* Anything that can be pressed and should answer the hand: a light follows
+   the pointer across it, its icon lifts a little, and it sinks when pressed.
+   On a phone the light shows for a moment where the finger landed. */
+.react {
+  position: relative;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1.5);
+}
+.react::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(circle 4.5rem at var(--mx, 50%) var(--my, 0%), rgb(255 255 255 / 0.34), rgb(255 255 255 / 0) 70%);
+  opacity: 0;
+  transition: opacity 320ms ease;
+}
+.react[data-lit]::after {
+  opacity: 1;
+  transition-duration: 90ms;
+}
+.react > svg,
+.react > .react-lift {
+  transition: transform 260ms cubic-bezier(0.2, 0.9, 0.3, 1.6);
+}
+@media (hover: hover) {
+  .react:hover::after {
+    opacity: 1;
+  }
+  .react:hover > svg,
+  .react:hover > .react-lift {
+    transform: scale(1.14);
+  }
+}
+.react:active {
+  transform: scale(0.93);
+  transition-duration: 90ms;
+}
+.react:disabled {
+  opacity: 0.45;
+}
+.react:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* The three little bars next to the song that is playing. */
+@keyframes bar-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.playing-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 0.85rem;
+}
+.playing-bars > i {
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background-color: var(--accent);
+  transform-origin: bottom;
+  transform: scaleY(0.4);
+}
+.playing-bars[data-moving] > i {
+  animation: bar-bounce 900ms ease-in-out infinite;
+}
+.playing-bars > i:nth-child(2) {
+  animation-delay: -300ms;
+}
+.playing-bars > i:nth-child(3) {
+  animation-delay: -600ms;
+}
+
+/* The slow drift of color behind the Now Playing screen. */
+@keyframes drift {
+  0% {
+    transform: translate3d(-6%, -4%, 0) rotate(0deg) scale(1.15);
+  }
+  50% {
+    transform: translate3d(6%, 5%, 0) rotate(8deg) scale(1.3);
+  }
+  100% {
+    transform: translate3d(-6%, -4%, 0) rotate(0deg) scale(1.15);
+  }
+}
+.drift {
+  animation: drift 38s ease-in-out infinite;
+}
+
+/* A panel that comes up from the bottom of the screen. */
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.rise {
+  animation: rise 420ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+}
+.fade-in {
+  animation: fade-in 260ms ease both;
+}
+
+/* A device that asks for less motion gets plain fades and no drifting. */
+@media (prefers-reduced-motion: reduce) {
+  .react,
+  .react > svg,
+  .react > .react-lift,
+  .metal {
+    transition: none;
+  }
+  .react:active {
+    transform: none;
+  }
+  .react:hover > svg,
+  .react:hover > .react-lift {
+    transform: none;
+  }
+  .drift,
+  .playing-bars[data-moving] > i {
+    animation: none;
+  }
+  .rise {
+    animation-name: fade-in;
+    animation-duration: 200ms;
+  }
+}
+
+/* The top bar of a listener screen once the page has scrolled under it. */
+.glass-bar {
+  background-color: var(--page-deep);
+  background-color: color-mix(in oklab, var(--page-deep) 62%, transparent);
+  border-bottom: 1px solid rgb(255 255 255 / 0.1);
+  border-bottom-color: color-mix(in oklab, var(--ink) 12%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+}
+
+/* Big things that answer the hand (a cover, a row): they sink only a little. */
+.react.react-soft:active {
+  transform: scale(0.985);
+}
+.react.react-soft::after {
+  background: radial-gradient(circle 9rem at var(--mx, 50%) var(--my, 0%), rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 70%);
+}
+
+/* The time bar: a thin line that grows under the hand. `--part` is how much
+   of the song has played, 0 to 1 (set by the player, many times a second). */
+.seek {
+  --part: 0;
+  touch-action: none;
+  cursor: pointer;
+}
+.seek-track {
+  height: 0.3rem;
+  border-radius: 999px;
+  overflow: hidden;
+  background-color: rgb(255 255 255 / 0.2);
+  background-color: color-mix(in oklab, var(--ink) 22%, transparent);
+  transition: height 180ms ease;
+}
+.seek-fill {
+  height: 100%;
+  background-color: var(--ink);
+  transform-origin: left center;
+  transform: scaleX(var(--part));
+  will-change: transform;
+}
+.seek:hover .seek-track,
+.seek[data-held] .seek-track,
+.seek:focus-visible .seek-track {
+  height: 0.65rem;
+}
+.seek:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+  border-radius: 999px;
+}
+
+/* The mini player floats clear of the phone's own bar at the bottom, and of
+   the admin panel's menu on a phone (that menu marks itself with data-bottom-nav). */
+[data-mini-player] {
+  bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
+}
+@media (max-width: 767px) {
+  :root:has([data-bottom-nav]) [data-mini-player] {
+    bottom: calc(env(safe-area-inset-bottom) + 4.75rem);
+  }
+}

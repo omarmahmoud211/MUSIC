@@ -80,7 +80,7 @@ export async function registerTrack(releaseId: string, place: SongPlace, title: 
     p_duration_ms: durationMs,
   })
   if (error) throw explain(error, 'add the track')
-  return { songId: place.songId, title: cut, features: [], versionId: place.versionId, durationMs }
+  return { songId: place.songId, title: cut, features: [], versionId: place.versionId, durationMs, audioPath: audioPath(place) }
 }
 
 // Saves a new order. songIds is the whole tracklist, first track first.

@@ -117,6 +117,7 @@ export default function AdminLayout() {
       {/* Phone: the menu along the bottom. */}
       <nav
         aria-label="Admin sections"
+        data-bottom-nav=""
         className="fixed inset-x-0 bottom-0 z-10 flex border-t border-neutral-800 bg-neutral-950/95 backdrop-blur md:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >

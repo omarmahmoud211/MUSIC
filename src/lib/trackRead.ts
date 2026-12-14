@@ -13,16 +13,18 @@ export interface Track {
   // The mix friends hear. Empty only if that mix was deleted.
   versionId: string | null
   durationMs: number
+  // Where the sound of that mix lives in storage.
+  audioPath: string | null
 }
 
 // One request brings each track with its song and the song's current mix.
-const SONG_FIELDS = 'id, title, features, version:song_versions!songs_current_version_fkey(id, duration_ms)'
+const SONG_FIELDS = 'id, title, features, version:song_versions!songs_current_version_fkey(id, duration_ms, audio_path)'
 
 interface SongRow {
   id: string
   title: string
   features: string[]
-  version: { id: string; duration_ms: number } | null
+  version: { id: string; duration_ms: number; audio_path: string } | null
 }
 
 function toTrack(song: SongRow): Track {
@@ -32,6 +34,7 @@ function toTrack(song: SongRow): Track {
     features: song.features,
     versionId: song.version?.id ?? null,
     durationMs: song.version?.duration_ms ?? 0,
+    audioPath: song.version?.audio_path ?? null,
   }
 }
 

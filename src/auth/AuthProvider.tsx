@@ -2,6 +2,8 @@ import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { usernameToEmail } from '../lib/auth.ts'
 import { forgetLibrary } from '../lib/library.ts'
+import { forgetAllMediaLinks } from '../lib/media.ts'
+import { player } from '../player/app.ts'
 import { supabase } from '../lib/supabase.ts'
 import { AuthContext, type AuthContextValue, type AuthState, type Profile } from './AuthContext.ts'
 
@@ -31,7 +33,17 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const userId = session?.user.id ?? null
 
   // What one account loaded is not kept for the next one.
-  useEffect(() => forgetLibrary, [userId])
+  // The music stops with the account, too.
+  useEffect(() => {
+    // Only when somebody was logged in: the moment before the app knows who
+    // is there must not throw away what that person had.
+    if (!userId) return
+    return () => {
+      forgetLibrary()
+      forgetAllMediaLinks()
+      player.stop()
+    }
+  }, [userId])
 
   useEffect(() => {
     if (!supabase || !userId) return

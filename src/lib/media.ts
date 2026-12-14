@@ -14,10 +14,66 @@ const SPARE_MS = 30 * 60 * 1000
 
 const links = new Map<string, { url: string; until: number }>()
 
+// Links are also kept in the browser's storage, so that opening the app again
+// asks for the same addresses and the browser can show covers and play songs
+// it already downloaded, instead of fetching them again. They are kept for
+// one account only and dropped when that account logs out.
+const STORE_KEY = 'music.links.v1'
+// Whose links are in `links` right now. undefined: not looked yet.
+let holder: string | null | undefined
+
+function restore(userId: string | null): void {
+  if (holder === userId) return
+  holder = userId
+  links.clear()
+  if (!userId) return
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as { owner?: unknown; links?: unknown } | null
+    if (saved?.owner !== userId || !Array.isArray(saved.links)) return
+    const now = Date.now()
+    for (const entry of saved.links as [unknown, { url?: unknown; until?: unknown } | null][]) {
+      const [path, link] = entry
+      if (typeof path === 'string' && typeof link?.url === 'string' && typeof link.until === 'number' && link.until - now > SPARE_MS) {
+        links.set(path, { url: link.url, until: link.until })
+      }
+    }
+  } catch {
+    // Storage that is full, switched off or holds something else: start empty.
+  }
+}
+
+function keep(): void {
+  if (!holder) return
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ owner: holder, links: [...links] }))
+  } catch {
+    // The links still work for as long as this tab is open.
+  }
+}
+
+// A link that is at hand right now, without asking the server.
+export function knownMediaLink(path: string): string | null {
+  const known = links.get(path)
+  return known && known.until - Date.now() > SPARE_MS ? known.url : null
+}
+
+// Call this when the person logs out: the next one starts with no links.
+export function forgetAllMediaLinks(): void {
+  holder = undefined
+  links.clear()
+  try {
+    localStorage.removeItem(STORE_KEY)
+  } catch {
+    // Nothing was kept then.
+  }
+}
+
 // Signed links for several files at once. A file that is missing, or that you
 // may not open, is left out of the answer.
 export async function mediaLinks(paths: string[]): Promise<Map<string, string>> {
   if (!supabase) throw new Error(NO_SERVER)
+  const { data: who } = await supabase.auth.getSession()
+  restore(who.session?.user.id ?? null)
   const now = Date.now()
   const result = new Map<string, string>()
   const wanted: string[] = []
@@ -35,12 +91,14 @@ export async function mediaLinks(paths: string[]): Promise<Map<string, string>> 
     links.set(entry.path, { url: entry.signedUrl, until: now + LINK_SECONDS * 1000 })
     result.set(entry.path, entry.signedUrl)
   }
+  keep()
   return result
 }
 
 // Call this after a file was replaced or deleted, so its old link is not reused.
 export function forgetMediaLink(path: string): void {
   links.delete(path)
+  keep()
 }
 
 // Every file under a folder, also those inside its folders. Two levels down is
