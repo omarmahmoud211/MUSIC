@@ -123,8 +123,11 @@ try {
   check('Close puts it away', await page.waitFor(async () => !(await exists('[role="dialog"]'))))
 
   // On an iPhone the guide shows the three steps instead.
+  // An iPhone never offers to install by itself, which this browser does on
+  // the live site, whatever name it goes by: that offer is kept from the app.
   const ownName = await page.js('navigator.userAgent')
   await page.setUserAgent(IPHONE)
+  const offerAgain = await page.beforeLoad(`window.addEventListener('beforeinstallprompt', (event) => event.stopImmediatePropagation(), true)`)
   await page.reload()
   await atHome()
   await page.openAccount()
@@ -135,6 +138,7 @@ try {
   await page.shot('3-install-iphone')
   await page.click('Close')
   await page.setUserAgent(ownName)
+  await offerAgain()
 
   // The small reminder, on the third visit.
   await page.js(`localStorage.setItem('music.install', JSON.stringify({ count: 2, last: 0, reminded: false }))`)
