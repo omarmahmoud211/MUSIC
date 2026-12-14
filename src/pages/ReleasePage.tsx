@@ -76,7 +76,6 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
   const [tries, setTries] = useState(0)
   // Counts the tries since the countdown ended; 0 while it has not.
   const [opening, setOpening] = useState(0)
-  const [openedAt] = useState(() => Date.now())
   const [params, setParams] = useSearchParams()
   const before = preview && params.get('page') === 'countdown'
   // The overlay that is on over the page, if any.
