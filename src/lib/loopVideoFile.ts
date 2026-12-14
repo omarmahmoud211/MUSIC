@@ -34,14 +34,49 @@ function lengthOf(file: Blob): Promise<LoopVideoFacts> {
   })
 }
 
-export async function readLoopVideo(file: File): Promise<LoopVideoFacts> {
-  const problem = loopFileProblem(file)
+// The rules a kind of video has to meet (a loop video, an intro video): each
+// answers with what is wrong, in words, or null.
+export interface VideoRules {
+  fileProblem(file: { name: string; type: string; size: number }): string | null
+  lengthProblem(seconds: number): string | null
+}
+
+export async function readVideo(file: File, rules: VideoRules): Promise<LoopVideoFacts> {
+  const problem = rules.fileProblem(file)
   if (problem) throw new Error(problem)
   const start = new Uint8Array(await file.slice(0, 12).arrayBuffer())
   if (!looksLikeMp4(start)) throw new Error('This file is named like an MP4 but is not one. Export the clip as MP4 and pick it again.')
   const facts = await lengthOf(file)
-  const tooLong = loopLengthProblem(facts.seconds)
+  const tooLong = rules.lengthProblem(facts.seconds)
   if (tooLong) throw new Error(tooLong)
   if (facts.width === 0 || facts.height === 0) throw new Error('This file has sound but no picture. Pick a video.')
   return facts
+}
+
+export function readLoopVideo(file: File): Promise<LoopVideoFacts> {
+  return readVideo(file, { fileProblem: loopFileProblem, lengthProblem: loopLengthProblem })
+}
+
+// How long a sound file is, in seconds. Fails when this browser cannot play it.
+export function soundSeconds(file: Blob): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const address = URL.createObjectURL(file)
+    const sound = document.createElement('audio')
+    const done = (finish: () => void) => {
+      clearTimeout(timer)
+      sound.removeAttribute('src')
+      sound.load()
+      URL.revokeObjectURL(address)
+      finish()
+    }
+    const unreadable = () => done(() => reject(new Error('This browser cannot play this recording. Save it as MP3 or M4A and pick it again.')))
+    const timer = setTimeout(unreadable, 15000)
+    sound.preload = 'metadata'
+    sound.onloadedmetadata = () => {
+      const seconds = sound.duration
+      done(() => resolve(seconds))
+    }
+    sound.onerror = unreadable
+    sound.src = address
+  })
 }

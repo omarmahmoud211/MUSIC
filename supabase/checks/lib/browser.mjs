@@ -25,7 +25,24 @@ const BROWSERS = [
 // Opens a hidden browser sized like a phone (or a laptop, with other sizes).
 // baseUrl is where the app lives, for example http://localhost:5173 or the
 // live site including its sub-path. Set SHOTS_DIR to keep screenshots.
-export async function openBrowser(baseUrl, { width = 390, height = 844, mobile = true } = {}) {
+// What runs in every page unless a check asks for the overlays: a friend who
+// skips each release tour, and each roll of end credits, the moment it comes
+// up. Without it every first open of a release would have its page covered.
+const SKIP_OVERLAYS = `new MutationObserver(() => {
+  for (const [overlay, button] of [['[data-tour]', '[data-tour-skip]'], ['[data-end-credits]', '[data-credits-close]']]) {
+    const found = document.querySelector(overlay + ':not([data-check-skipped])')
+    if (!found) continue
+    found.setAttribute('data-check-skipped', '')
+    found.querySelector(button)?.click()
+    // The app lets it fade away; a check does not wait for that.
+    found.style.display = 'none'
+    document.documentElement.style.overflow = ''
+  }
+}).observe(document, { childList: true, subtree: true })`
+
+// overlays: true leaves the release tour and the end credits alone (for the
+// check that looks at them).
+export async function openBrowser(baseUrl, { width = 390, height = 844, mobile = true, overlays = false } = {}) {
   const exe = [process.env.BROWSER_PATH, ...BROWSERS].find((path) => path && existsSync(path))
   if (!exe) throw new Error('No Edge or Chrome was found. Set BROWSER_PATH to the browser program.')
 
@@ -117,6 +134,7 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
 
   await send('Page.enable')
   await send('Runtime.enable')
+  if (!overlays) await send('Page.addScriptToEvaluateOnNewDocument', { source: SKIP_OVERLAYS })
   const setSize = (nextWidth, nextHeight, nextMobile = false) =>
     send('Emulation.setDeviceMetricsOverride', {
       width: nextWidth,

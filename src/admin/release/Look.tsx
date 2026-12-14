@@ -5,12 +5,14 @@ import { createSaver, type SaveState } from '../../lib/saver.ts'
 import { buildTheme, picksOf, THEME_PICKS, themeVariables, type ThemePick, type ThemePicks } from '../../lib/theme.ts'
 import { card, quietButton, SaveNote, StepLinks } from '../parts.tsx'
 import { useFlushOnLeave } from '../useFlushOnLeave.ts'
+import TourSettings from './TourSettings.tsx'
 import { useWizard } from './wizard.ts'
 
 // Wizard step 3: the colors of the release page. They come from the cover by
 // themselves. The admin can replace the background, the accent and the text
 // color; a picked color that could not be read is shown a little lighter or
-// darker. Everything saves by itself.
+// darker. Everything saves by itself. Under the colors: what the release's
+// tour carries (a note, a voice note, an intro video).
 
 const WORDS: Record<ThemePick, { label: string; hint: string }> = {
   background: { label: 'Background', hint: 'The color at the top of the page.' },
@@ -167,6 +169,8 @@ export default function Look() {
           Words are always kept readable: whatever you pick, text and accent are made lighter or darker until they stand out from the background.
         </p>
       </section>
+
+      <TourSettings />
 
       <StepLinks back={{ to: '../tracks', label: 'Back' }} next={{ to: '../audience', label: 'Next: Audience' }} />
     </div>

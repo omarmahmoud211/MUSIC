@@ -12,22 +12,28 @@ import { mediaLinks } from '../lib/media.ts'
 import { typeLabel } from '../lib/releaseInfo.ts'
 import { creditLines, formatDuration, formatFeatures, formatTotal } from '../lib/songs.ts'
 import { ownDate } from '../lib/time.ts'
+import { markTourSeen, tourSeen } from '../lib/tour.ts'
+import { rollsCredits } from '../lib/tourInfo.ts'
 import { loadUpcoming, type Upcoming } from '../lib/upcoming.ts'
 import { plural } from '../lib/words.ts'
 import { locks, player, playerTracks, usePlayer, useProgress } from '../player/app.ts'
 import { PlayingBars } from '../player/ui/parts.tsx'
 import { PlayReleaseButton, ShuffleReleaseButton } from '../player/ui/ReleaseButtons.tsx'
+import EndCredits from '../tour/EndCredits.tsx'
+import Tour from '../tour/Tour.tsx'
 
 // The page of one release, in the colors of its cover: the cover, the title,
 // the buttons that play it, the tracks (tap one to play from there), and for
-// EPs and albums the full credits at the bottom.
+// EPs and albums the full credits at the bottom. The first time a friend
+// opens it, the release's tour plays over it.
 
 type Loaded =
   | { status: 'loading' }
   | { status: 'missing' }
   | { status: 'error'; message: string }
   // In the admin's preview the waiting page comes along, to switch to.
-  | { status: 'ready'; view: ReleaseView; coming?: Upcoming }
+  // tourDue: this friend has not seen the release's tour yet.
+  | { status: 'ready'; view: ReleaseView; coming?: Upcoming; tourDue?: boolean }
   // Not out yet: the waiting page with its countdown.
   | { status: 'coming'; coming: Upcoming }
 
@@ -52,6 +58,8 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
   const [opening, setOpening] = useState(0)
   const [params, setParams] = useSearchParams()
   const before = preview && params.get('page') === 'countdown'
+  // The overlay that is on over the page, if any.
+  const [over, setOver] = useState<'tour' | 'credits' | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -61,8 +69,11 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
         const found = await loadPreview(id)
         return found ? { status: 'ready', view: found.view, coming: found.coming } : { status: 'missing' }
       }
-      const view = await loadReleaseView(id, asAdmin)
-      if (view) return { status: 'ready', view }
+      // Whether the tour was seen is asked along with the release, so the tour
+      // starts with the page. The admin made the tour: it never plays for him
+      // by itself. (No answer: no tour, rather than the same tour twice.)
+      const [view, seen] = await Promise.all([loadReleaseView(id, asAdmin), asAdmin ? true : tourSeen(id).catch(() => true)])
+      if (view) return { status: 'ready', view, tourDue: !seen }
       // Not out. It may be on its way.
       const coming = (await loadUpcoming()).find((release) => release.id === id)
       return coming ? { status: 'coming', coming } : { status: 'missing' }
@@ -78,6 +89,11 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
           return
         }
         setLoaded(next)
+        if (next.status === 'ready' && next.tourDue) {
+          setOver('tour')
+          // Noted as the tour begins: skipping it counts as having seen it.
+          void markTourSeen(id).catch(() => undefined)
+        }
       },
       (error: unknown) => {
         if (!cancelled) setLoaded({ status: 'error', message: messageOf(error) })
@@ -126,6 +142,8 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
     return track?.releaseId === id ? track.songId : null
   })
   const sounding = usePlayer((state) => state.status === 'playing')
+  const songLines = view ? view.songCredits.reduce((sum, song) => sum + song.credits.length, 0) : 0
+  const hasRoll = view !== null && rollsCredits(view.release.type, view.credits.length, songLines)
   const playFrom = (songId: string) => {
     if (!queue) return
     if (songId === onNow) player.toggle()
@@ -159,6 +177,16 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
                 </button>
               ))}
             </div>
+            {view && (
+              <button type="button" onClick={() => setOver('tour')} className="underline underline-offset-4">
+                Play the tour
+              </button>
+            )}
+            {hasRoll && (
+              <button type="button" onClick={() => setOver('credits')} className="underline underline-offset-4">
+                Roll the end credits
+              </button>
+            )}
             <Link to={`/admin/releases/${id}/preview`} className="underline underline-offset-4">
               Back to editing
             </Link>
@@ -226,10 +254,19 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
                   {view.tracks.length > 1 && <ShuffleReleaseButton tracks={queue} progress={progress} waiting={out && !asked && !progress} />}
                 </div>
               )}
-              {asAdmin && (
-                <Link to={`/admin/releases/${release.id}`} className="mt-1 text-sm text-muted underline underline-offset-4">
-                  Edit this release
-                </Link>
+              {(view || asAdmin) && (
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm text-muted sm:justify-start">
+                  {view && (
+                    <button type="button" onClick={() => setOver('tour')} className="underline underline-offset-4">
+                      Replay the tour
+                    </button>
+                  )}
+                  {asAdmin && (
+                    <Link to={`/admin/releases/${release.id}`} className="underline underline-offset-4">
+                      Edit this release
+                    </Link>
+                  )}
+                </div>
               )}
             </div>
           </section>
@@ -284,6 +321,19 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
           </section>
         )}
       </main>
+
+      {view && over === 'tour' && (
+        <Tour
+          release={view.release}
+          tracks={view.tracks}
+          content={view.tour}
+          onStart={() => {
+            if (queue && queue.length > 0) player.playQueue(queue, { index: 0, shuffle: false })
+          }}
+          onClose={() => setOver(null)}
+        />
+      )}
+      {view && over === 'credits' && <EndCredits release={view.release} credits={view.credits} songCredits={view.songCredits} onClose={() => setOver(null)} />}
     </Shell>
   )
 }

@@ -65,6 +65,31 @@ import { clockAt, dropoffSummary, filled, hundred, outline, partAt, sideNumbers,
 import { createListens, SEND_TRIES } from '../../src/player/listens.ts'
 import { createLocks } from '../../src/player/locks.ts'
 import { formatSize, LOOP_MAX_BYTES, LOOP_MAX_SECONDS, LOOP_SLACK_SECONDS, loopFacts, loopFileProblem, loopLengthProblem, loopPath, looksLikeMp4 } from '../../src/lib/loopVideo.ts'
+import {
+  cardTime,
+  COVER_MS,
+  hasNote,
+  INTRO_MAX_BYTES,
+  introFileProblem,
+  introLengthProblem,
+  introVideoPath,
+  newlyCompleted,
+  NOTE_AUDIO_MAX_BYTES,
+  NOTE_MAX,
+  noteAudioKind,
+  noteAudioLengthProblem,
+  noteAudioPath,
+  noteAudioProblem,
+  noteTime,
+  rollsCredits,
+  rollSeconds,
+  ROLL_SHORTEST_SECONDS,
+  ROLL_SPEED,
+  soundFacts,
+  tourCards,
+  TRACK_STAGGER_MS,
+  tracksTime,
+} from '../../src/lib/tourInfo.ts'
 import { barCount, barLeft, WAVE_BAR, WAVE_FLOOR, WAVE_GAP, waveBars } from '../../src/lib/waveform.ts'
 import { autoStyle, bassOf, DRIFT_FAST, DRIFT_SLOW, energyOf, follow, frameCount, highsOf, isSetting, levelsAt, loudestStart, makeParticles, midsOf, seeded, stepParticles, styleFor, styleLabel, visualizerColors, VISUALIZER_STYLES } from '../../src/lib/visualizer.ts'
 import { lockChoiceOf, lockHint, lockLabel, lockShare, locksShuffle, progressOf, shuffleLockOf } from '../../src/lib/progressInfo.ts'
@@ -1869,6 +1894,63 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   check('a loop video lives in the folder of its song, under a new name every time', loopPath('abc', '1a2b3c4d') === 'songs/abc/loop-1a2b3c4d.mp4' && loopPath('abc', 'x') !== loopPath('abc', 'y'))
   check('sizes read in megabytes, small ones in kilobytes', formatSize(3.44 * MB) === '3.4 MB' && formatSize(MB) === '1.0 MB' && formatSize(640 * 1024) === '640 KB' && formatSize(63475) === '62 KB' && formatSize(10) === '1 KB')
   check('what is known about a clip is said in one line', loopFacts(2, 63475) === '2.0 seconds, 62 KB' && loopFacts(9.96, 7.5 * MB) === '10.0 seconds, 7.5 MB')
+}
+
+// ---------------------------------------------------------------------------
+// The release tour and end credits (step 3.3): which cards a tour has, how
+// long each stays, the rules for its two files, and when credits roll.
+{
+  const MB = 1024 * 1024
+  const none = { note: null, noteAudioPath: null, introVideoPath: null }
+  const same = (cards, words) => cards.join(' ') === words
+  check('an EP without a note: the cover, the tracks, Start listening', same(tourCards('ep', none, 5), 'cover tracks start'))
+  check('with a note the note card comes second', same(tourCards('album', { ...none, note: 'Hello' }, 12), 'cover note tracks start'))
+  check('a voice note alone brings the note card too', same(tourCards('ep', { ...none, noteAudioPath: 'releases/a/note-1.mp3' }, 3), 'cover note tracks start'))
+  check('a note of spaces only is no note', same(tourCards('ep', { ...none, note: '   ' }, 3), 'cover tracks start') && !hasNote({ note: ' ', noteAudioPath: null }) && hasNote({ note: 'x', noteAudioPath: null }))
+  check('a single has the first card only, also with a note', same(tourCards('single', { ...none, note: 'Hello' }, 1), 'cover'))
+  check('an intro video takes the place of the cover reveal', same(tourCards('ep', { ...none, introVideoPath: 'releases/a/intro-1.mp4', note: 'Hi' }, 4), 'intro note tracks start'))
+  check('on a single too', same(tourCards('single', { ...none, introVideoPath: 'releases/a/intro-1.mp4' }, 1), 'intro'))
+  check('a release with no tracks to list leaves the tracklist out', same(tourCards('ep', none, 0), 'cover start'))
+
+  check('the cover card stays a little over four seconds', cardTime('cover', null, 5) === COVER_MS && COVER_MS >= 4000 && COVER_MS <= 5000)
+  check('a short note stays four seconds, a long one nine at most', noteTime('Hi') === 4000 && noteTime('x'.repeat(NOTE_MAX)) === 9000 && noteTime(null) === 4000)
+  check('in between, a longer note stays longer', noteTime('x'.repeat(60)) === 5800 && noteTime('x'.repeat(100)) > noteTime('x'.repeat(60)))
+  check('the tracks come 120 ms apart', TRACK_STAGGER_MS === 120)
+  check('the tracklist stays until every row is in and can be read', tracksTime(5) === 1400 + 5 * 120 + 2200 && tracksTime(1) < tracksTime(5) && tracksTime(40) === 7000)
+  check('the last card and the intro video wait', cardTime('start', null, 5) === null && cardTime('intro', null, 5) === null)
+  const about = (content, tracks) => tourCards('ep', content, tracks).reduce((sum, card) => sum + (cardTime(card, content.note, tracks) ?? 0), 0)
+  check('a tour of five tracks with a note runs about fifteen seconds', about({ ...none, note: 'x'.repeat(70) }, 5) > 12000 && about({ ...none, note: 'x'.repeat(70) }, 5) < 18000)
+
+  const file = (name, type, size) => ({ name, type, size })
+  check('a voice note can be an MP3 or an M4A', noteAudioKind(file('note.mp3', 'audio/mpeg', MB)) === 'mp3' && noteAudioKind(file('note.m4a', 'audio/mp4', MB)) === 'm4a' && noteAudioKind(file('note.m4a', 'audio/x-m4a', MB)) === 'm4a')
+  check('a file the computer has no kind for goes by its name', noteAudioKind(file('NOTE.M4A', '', MB)) === 'm4a' && noteAudioKind(file('note.MP3', '', MB)) === 'mp3' && noteAudioKind(file('note.wav', '', MB)) === null)
+  check('other sound files, pictures and videos are refused', [file('note.wav', 'audio/wav', MB), file('note.ogg', 'audio/ogg', MB), file('cover.png', 'image/png', MB), file('clip.mp4', 'video/mp4', MB)].every((one) => (noteAudioProblem(one) ?? '').startsWith('A voice note has to be an MP3 or M4A file')))
+  check('up to 10 MB is fine, more is refused with its size', noteAudioProblem(file('note.mp3', 'audio/mpeg', NOTE_AUDIO_MAX_BYTES)) === null && (noteAudioProblem(file('note.mp3', 'audio/mpeg', NOTE_AUDIO_MAX_BYTES + 1)) ?? '').startsWith('This recording is 10.1 MB. A voice note can be 10 MB at most'))
+  check('an empty recording is refused', noteAudioProblem(file('note.mp3', 'audio/mpeg', 0)) === 'This file is empty.')
+  check('up to three minutes is fine, longer is refused with its length', noteAudioLengthProblem(42) === null && noteAudioLengthProblem(180.6) === null && (noteAudioLengthProblem(200) ?? '').startsWith('This recording is 3:20 long. A voice note can be 3 minutes at most'))
+  check('a length that says nothing is refused', [0, -1, Number.NaN, Number.POSITIVE_INFINITY].every((seconds) => (noteAudioLengthProblem(seconds) ?? '').startsWith('This recording could not be read.')))
+
+  check('an intro video has to be an MP4', introFileProblem(file('intro.mp4', 'video/mp4', 5 * MB)) === null && introFileProblem(file('INTRO.MP4', '', MB)) === null && (introFileProblem(file('intro.mov', 'video/quicktime', MB)) ?? '').startsWith('An intro video has to be an MP4 file'))
+  check('up to 20 MB, and the words say how big a bigger one is', introFileProblem(file('intro.mp4', 'video/mp4', INTRO_MAX_BYTES)) === null && INTRO_MAX_BYTES === 20 * MB && (introFileProblem(file('intro.mp4', 'video/mp4', 31.02 * MB)) ?? '').startsWith('This video is 31.1 MB. An intro video can be 20 MB at most'))
+  check('up to thirty seconds, longer is refused with its length', introLengthProblem(12) === null && introLengthProblem(30.4) === null && (introLengthProblem(41.26) ?? '').startsWith('This video is 41.3 seconds long. An intro video can be 30 seconds at most'))
+
+  check('both files live in the folder of their release, under a new name every time', noteAudioPath('abc', '1a2b', 'm4a') === 'releases/abc/note-1a2b.m4a' && noteAudioPath('abc', '1a2b', 'mp3') === 'releases/abc/note-1a2b.mp3' && introVideoPath('abc', '9z') === 'releases/abc/intro-9z.mp4')
+  check('what is known about a recording is said in one line', soundFacts(42.7, 640 * 1024) === '0:42, 640 KB' && soundFacts(125, 2.5 * MB) === '2:05, 2.5 MB')
+
+  check('credits roll for an EP or album that has any', rollsCredits('ep', 2, 0) && rollsCredits('album', 0, 3) && !rollsCredits('ep', 0, 0))
+  check('never for a single', !rollsCredits('single', 2, 5))
+
+  const at = (completedAt) => ({ completedAt })
+  const before = new Map()
+  check('a release first heard of is not new, completed or not', newlyCompleted(before, { a: at(null), b: at('2026-12-01T10:00:00Z') }).length === 0)
+  check('nothing changed: nothing new', newlyCompleted(before, { a: at(null), b: at('2026-12-01T10:00:00Z') }).length === 0)
+  check('the one that goes from open to completed is new', newlyCompleted(before, { a: at('2026-12-14T18:00:00Z'), b: at('2026-12-01T10:00:00Z') }).join() === 'a')
+  check('and only once', newlyCompleted(before, { a: at('2026-12-14T18:00:00Z'), b: at('2026-12-01T10:00:00Z') }).length === 0)
+  check('after a logout everything is forgotten', newlyCompleted(before, {}).length === 0 && before.size === 0)
+  check('so the next listener starts fresh', newlyCompleted(before, { a: at('2026-12-14T18:00:00Z') }).length === 0)
+
+  check('the credits climb at a steady pace', rollSeconds(800, 2000) === 2800 / ROLL_SPEED && rollSeconds(800, 4000) > rollSeconds(800, 2000))
+  check('a short roll still takes its time', rollSeconds(400, 10) === ROLL_SHORTEST_SECONDS && rollSeconds(-5, Number.NaN) >= ROLL_SHORTEST_SECONDS)
 }
 
 const failed = results.filter((passed) => !passed).length

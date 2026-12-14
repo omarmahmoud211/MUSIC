@@ -464,3 +464,129 @@ svg.lock-rattle {
     bottom: calc(env(safe-area-inset-bottom) + 4.75rem);
   }
 }
+
+/* ---------------------------------------------------------------------------
+   The release tour and the end credits
+   --------------------------------------------------------------------------- */
+
+.tour {
+  transition: opacity 240ms ease;
+}
+.tour-leaving,
+.credits-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The release color spreads from where the cover will stand until it fills the screen. */
+@keyframes tour-fill {
+  from {
+    clip-path: circle(0% at 50% 42%);
+  }
+  to {
+    clip-path: circle(150% at 50% 42%);
+  }
+}
+.tour-fill {
+  background: radial-gradient(95% 70% at 50% 40%, color-mix(in oklab, var(--accent) 42%, var(--page)) 0%, var(--page) 52%, var(--page-deep) 100%);
+  animation: tour-fill 1000ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+.tour-ambient {
+  animation: fade-in 1200ms ease 600ms both;
+}
+
+/* A new card fades in over the last one. */
+.tour-card {
+  animation: fade-in 320ms ease both;
+}
+
+/* The cover sharpens from blur and scales up. */
+@keyframes tour-cover {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+    filter: blur(28px);
+  }
+  25% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+.tour-cover {
+  animation: tour-cover 1700ms cubic-bezier(0.16, 1, 0.3, 1) 350ms both;
+}
+
+/* The title rises in, then the line under it. */
+@keyframes tour-rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.tour-title {
+  animation: tour-rise 700ms cubic-bezier(0.2, 0.85, 0.25, 1) 1500ms both;
+}
+.tour-line {
+  animation: tour-rise 700ms cubic-bezier(0.2, 0.85, 0.25, 1) 1800ms both;
+}
+
+/* The tracks slide in one by one, 120 ms apart. */
+@keyframes tour-row {
+  from {
+    opacity: 0;
+    transform: translateX(2rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.tour-row {
+  animation: tour-row 520ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+  animation-delay: calc(300ms + var(--row, 0) * 120ms);
+}
+
+/* The line at the top fills while a card is on. */
+@keyframes tour-seg {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.tour-seg {
+  animation: tour-seg linear both;
+}
+
+.credits {
+  animation: fade-in 700ms ease both;
+  transition: opacity 400ms ease;
+}
+.credits-dim {
+  background: linear-gradient(rgb(0 0 0 / 0.8), rgb(0 0 0 / 0.68) 50%, rgb(0 0 0 / 0.8));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-fill,
+  .tour-cover,
+  .tour-title,
+  .tour-line,
+  .tour-row {
+    animation-name: fade-in;
+    animation-duration: 300ms;
+    animation-delay: 0ms;
+    animation-timing-function: ease;
+  }
+  .tour-seg {
+    animation: none;
+  }
+}

@@ -13,6 +13,7 @@ import NetworkTest from './pages/NetworkTest.tsx'
 import NotFound from './pages/NotFound.tsx'
 import ReleasePage from './pages/ReleasePage.tsx'
 import PlayerDock from './player/ui/PlayerDock.tsx'
+import EndCreditsHost from './tour/EndCreditsHost.tsx'
 
 // The admin panel is downloaded only when the admin opens it.
 const AdminRoutes = lazyScreen(() => import('./admin/AdminRoutes.tsx'))
@@ -71,6 +72,8 @@ export default function App() {
       </Routes>
       {/* The music goes on from screen to screen. */}
       <PlayerDock />
+      {/* The credits of a release roll when its last song has been heard. */}
+      <EndCreditsHost />
       <UpdateNote />
     </AuthProvider>
   )

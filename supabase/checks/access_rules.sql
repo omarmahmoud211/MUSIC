@@ -1307,6 +1307,71 @@ delete from public.song_totals where user_id = '00000000-0000-4000-a000-00000000
 delete from public.song_totals where user_id = '00000000-0000-4000-a000-000000000001';
 
 -- ---------------------------------------------------------------------------
+-- 3l. The release tour (step 3.3)
+-- ---------------------------------------------------------------------------
+-- Who has seen which tour: written only by see_tour, for the caller, and only
+-- for a release the caller can open.
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('visitor cannot mark a tour as seen', null::uuid,
+   $$select public.see_tour('00000000-0000-4000-b000-000000000001') is not null$$, 'ERROR 42501'),
+  ('an account without a profile cannot either', '00000000-0000-4000-a000-000000000004'::uuid,
+   $$select public.see_tour('00000000-0000-4000-b000-000000000001') is not null$$, 'ERROR 42501'),
+  ('friend two cannot mark the tour of a release they are not in', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select public.see_tour('00000000-0000-4000-b000-000000000002') is not null$$, 'ERROR 42501'),
+  ('a friend cannot mark the tour of a release that has not dropped', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select public.see_tour('00000000-0000-4000-b000-000000000003') is not null$$, 'ERROR 42501'),
+  ('nor of a draft', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select public.see_tour('00000000-0000-4000-b000-000000000004') is not null$$, 'ERROR 42501'),
+  ('nor of a release that does not exist', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select public.see_tour('00000000-0000-4000-b000-000000000999') is not null$$, 'ERROR 42501'),
+  ('before any tour, a friend has no tour views', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.tour_views$$, '0'),
+
+  ('friend one marks the tour of a release as seen, and gets the moment back', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select public.see_tour('00000000-0000-4000-b000-000000000001') <= clock_timestamp()$$, 'true'),
+  ('marking it again changes nothing: one row, the same moment', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select (public.see_tour('00000000-0000-4000-b000-000000000001') = (select seen_at from public.tour_views where release_id = '00000000-0000-4000-b000-000000000001'))::text
+       || ' ' || (select count(*) from public.tour_views)$$, 'true 1'),
+  ('a tour is per release: friend one marks another release', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select public.see_tour('00000000-0000-4000-b000-000000000002') is not null$$, 'true'),
+  ('and has two rows now', '00000000-0000-4000-a000-000000000002'::uuid, $$select count(*) from public.tour_views$$, '2'),
+  ('friend two does not see friend one''s rows', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select count(*) from public.tour_views$$, '0'),
+  ('friend two marks the same tour', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select public.see_tour('00000000-0000-4000-b000-000000000001') is not null$$, 'true'),
+  ('every friend has their own row', '00000000-0000-4000-a000-000000000003'::uuid, $$select count(*) from public.tour_views$$, '1'),
+  ('the admin reads everybody''s', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.tour_views$$, '3'),
+  ('the admin can mark the tour of a release that is not out yet (he previews it)', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.see_tour('00000000-0000-4000-b000-000000000003') is not null$$, 'true'),
+
+  ('a friend cannot write a row by hand', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (insert into public.tour_views (user_id, release_id) values ('00000000-0000-4000-a000-000000000002', '00000000-0000-4000-b000-000000000031') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('or change when they saw a tour', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (update public.tour_views set seen_at = now() - interval '1 year' returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('or make the app forget that they saw it', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (delete from public.tour_views returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('a visitor reads nothing of it', null::uuid, $$select count(*) from public.tour_views$$, 'ERROR 42501'),
+
+  -- The note on the tour's second card.
+  ('a note longer than 600 letters is refused', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.releases set note_text = repeat('x', 601) where id = '00000000-0000-4000-b000-000000000001' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('one of 600 is kept', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.releases set note_text = repeat('x', 600) where id = '00000000-0000-4000-b000-000000000001' returning char_length(note_text) as size) select size from x$$, '600'),
+  ('a friend reads the note of a release that is out', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select char_length(note_text) from public.releases where id = '00000000-0000-4000-b000-000000000001'$$, '600'),
+  ('a friend cannot write one', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (update public.releases set note_text = 'mine' where id = '00000000-0000-4000-b000-000000000001' returning 1) select count(*) from x$$, '0'),
+  ('so the note is still the admin''s', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select char_length(note_text) from public.releases where id = '00000000-0000-4000-b000-000000000001'$$, '600')
+) as t (n, u, s, e);
+
+-- The release goes on without a note, as the checks further down expect.
+update public.releases set note_text = null where id = '00000000-0000-4000-b000-000000000001';
+delete from public.tour_views where release_id::text like '00000000-0000-4000-b000-%';
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

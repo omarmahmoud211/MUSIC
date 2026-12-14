@@ -563,6 +563,40 @@ export type Database = {
           },
         ]
       }
+      tour_views: {
+        Row: {
+          release_id: string
+          seen_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          release_id: string
+          seen_at?: string
+          user_id: string
+        }
+        Update: {
+          release_id?: string
+          seen_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tour_views_release_id_fkey"
+            columns: ["release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tour_views_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -669,6 +703,7 @@ export type Database = {
         Args: { p_release_at: string; p_release_id: string }
         Returns: string
       }
+      see_tour: { Args: { p_release_id: string }; Returns: string }
       set_audience: {
         Args: {
           p_mode: Database["public"]["Enums"]["audience_mode"]

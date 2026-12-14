@@ -3,6 +3,7 @@ import { explain, NO_SERVER } from './errors.ts'
 import { paletteOf, themeOf, type Release, type ReleaseType } from './releaseInfo.ts'
 import { supabase } from './supabase.ts'
 import type { Theme } from './theme.ts'
+import type { TourContent } from './tourInfo.ts'
 import { loadTracks, type Track } from './trackRead.ts'
 import { upcomingFrom, type Upcoming } from './upcoming.ts'
 
@@ -87,11 +88,16 @@ export interface SongCredits {
 export interface ReleaseView {
   release: LibraryRelease
   tracks: Track[]
+  // What the release's tour carries besides the cover and the tracks.
+  tour: TourContent
   // Credits for the release as a whole, then song by song (songs without
   // credits are left out).
   credits: Credit[]
   songCredits: SongCredits[]
 }
+
+// The page of one release also needs what its tour shows.
+const VIEW_FIELDS = `${RELEASE_FIELDS}, cover_blur_path, note_text, note_audio_path, intro_video_path` as const
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -103,7 +109,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export async function loadReleaseView(id: string, asAdmin: boolean, preview: boolean = false): Promise<ReleaseView | null> {
   if (!supabase) throw new Error(NO_SERVER)
   if (!UUID.test(id)) return null
-  let query = supabase.from('releases').select(RELEASE_FIELDS).eq('id', id)
+  let query = supabase.from('releases').select(VIEW_FIELDS).eq('id', id)
   if (asAdmin && !preview) query = query.neq('status', 'draft').lte('release_at', new Date().toISOString())
   const [found, tracks] = await Promise.all([query.maybeSingle(), loadTracks(id, asAdmin)])
   if (found.error) throw explain(found.error, 'load the release')
@@ -121,6 +127,12 @@ export async function loadReleaseView(id: string, asAdmin: boolean, preview: boo
     // Counted from the tracks themselves, which leaves out what is hidden.
     release: { ...toLibrary(found.data), tracks: tracks.length },
     tracks,
+    tour: {
+      note: found.data.note_text?.trim() || null,
+      noteAudioPath: found.data.note_audio_path,
+      introVideoPath: found.data.intro_video_path,
+      blurPath: found.data.cover_blur_path,
+    },
     credits: data.filter((credit) => credit.release_id === id),
     songCredits: tracks
       .map((track) => ({ songId: track.songId, title: track.title, credits: data.filter((credit) => credit.song_id === track.songId) }))
