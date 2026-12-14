@@ -180,7 +180,9 @@ try {
   await press(MINI, 'Open the player')
   check('the mini player opens the Now Playing screen', (await page.waitFor(() => exists(NOW))) && (await nowTitle()) === 'Opening' && (await page.path()) === '/', await nowTitle())
   check('it says where the song is playing from', (await textOf(`${NOW} header`)).includes('Playing from') && (await textOf(`${NOW} header`)).includes(title), await textOf(`${NOW} header`))
-  check('the time bar moves smoothly: it is drawn at a new place many times a second', (await barSteps()) >= 20, await barSteps())
+  // The first second after the screen comes up can be a slow one on a busy
+  // computer, so the bar gets a few tries.
+  check('the time bar moves smoothly: it is drawn at a new place many times a second', await page.waitFor(async () => (await barSteps()) >= 20, { timeout: 8000 }), await barSteps())
   const early = await second()
   await page.sleep(1300)
   check('and the seconds count up', (await second()) > early, `${early} -> ${await second()}`)

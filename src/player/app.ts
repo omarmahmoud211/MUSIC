@@ -104,6 +104,9 @@ export function playerTracks(release: LibraryRelease, tracks: readonly Track[]):
       releaseTitle: release.title,
       coverPath: release.coverPath,
       theme: release.theme,
+      palette: release.palette,
+      analysisPath: track.analysisPath,
+      visualizer: track.visualizer,
     })
   }
   return ready

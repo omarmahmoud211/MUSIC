@@ -193,6 +193,8 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
     // Makes the browser say it is another one (an iPhone, say) from the next
     // page load on. An empty name brings its own name back.
     setUserAgent: (userAgent) => send('Emulation.setUserAgentOverride', { userAgent }),
+    // Makes the page believe the device asks for less motion (or stops that).
+    setLessMotion: (on) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : '' }] }),
     // Runs a piece of JavaScript in every page from the next load on, before
     // the page's own code. Answers with a function that stops doing so.
     async beforeLoad(source) {

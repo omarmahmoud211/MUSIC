@@ -1,6 +1,6 @@
 import type { Credit } from './credits.ts'
 import { explain, NO_SERVER } from './errors.ts'
-import { themeOf, type Release, type ReleaseType } from './releaseInfo.ts'
+import { paletteOf, themeOf, type Release, type ReleaseType } from './releaseInfo.ts'
 import { supabase } from './supabase.ts'
 import type { Theme } from './theme.ts'
 import { loadTracks, type Track } from './trackRead.ts'
@@ -18,6 +18,8 @@ export interface LibraryRelease {
   releaseAt: string
   coverPath: string | null
   theme: Theme
+  // The five colors of the cover, when it has one.
+  palette: string[] | null
   tracks: number
 }
 
@@ -55,6 +57,7 @@ function toLibrary(row: ReleaseRow): LibraryRelease {
     releaseAt: row.release_at ?? '',
     coverPath: row.cover_path,
     theme: themeOf(row),
+    palette: paletteOf(row),
     tracks: row.release_tracks[0]?.count ?? 0,
   }
   known.set(release.id, release)

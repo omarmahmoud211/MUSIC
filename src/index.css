@@ -405,6 +405,34 @@ svg.lock-rattle {
   border-radius: 999px;
 }
 
+/* The time bar as the waveform of the song: every bar is drawn twice, dim
+   underneath and bright on top, and the bright layer is cut off where the
+   song is. Under the hand the whole waveform stands a little taller. */
+.wave {
+  transition: transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1.5);
+}
+.wave-rest {
+  color: rgb(255 255 255 / 0.26);
+  color: color-mix(in oklab, var(--ink) 26%, transparent);
+}
+.wave-played {
+  color: var(--ink);
+  clip-path: inset(0 calc((1 - var(--part)) * 100%) 0 0);
+}
+.seek:hover .wave,
+.seek[data-held] .wave,
+.seek:focus-visible .wave {
+  transform: scaleY(1.2);
+}
+.seek[data-wave]:focus-visible {
+  border-radius: 0.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wave {
+    transition: none;
+  }
+}
+
 /* The mini player floats clear of the phone's own bar at the bottom, and of
    the admin panel's menu on a phone (that menu marks itself with data-bottom-nav). */
 [data-mini-player] {

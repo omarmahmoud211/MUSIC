@@ -1,5 +1,6 @@
 import { explain, NO_SERVER } from './errors.ts'
 import { supabase } from './supabase.ts'
+import { isSetting, type VisualizerSetting } from './visualizer.ts'
 
 // Reading the tracks of a release. Kept apart from tracks.ts (the admin's
 // changes and uploads), so that friends do not download the admin's code.
@@ -15,16 +16,21 @@ export interface Track {
   durationMs: number
   // Where the sound of that mix lives in storage.
   audioPath: string | null
+  // Where its analysis file lives: the waveform and what the visualizers move to.
+  analysisPath: string | null
+  // The visualizer the admin picked for the song, or "auto".
+  visualizer: VisualizerSetting
 }
 
 // One request brings each track with its song and the song's current mix.
-const SONG_FIELDS = 'id, title, features, version:song_versions!songs_current_version_fkey(id, duration_ms, audio_path)'
+const SONG_FIELDS = 'id, title, features, visualizer_style, version:song_versions!songs_current_version_fkey(id, duration_ms, audio_path, analysis_path)'
 
 interface SongRow {
   id: string
   title: string
   features: string[]
-  version: { id: string; duration_ms: number; audio_path: string } | null
+  visualizer_style: string
+  version: { id: string; duration_ms: number; audio_path: string; analysis_path: string | null } | null
 }
 
 function toTrack(song: SongRow): Track {
@@ -35,6 +41,8 @@ function toTrack(song: SongRow): Track {
     versionId: song.version?.id ?? null,
     durationMs: song.version?.duration_ms ?? 0,
     audioPath: song.version?.audio_path ?? null,
+    analysisPath: song.version?.analysis_path ?? null,
+    visualizer: isSetting(song.visualizer_style) ? song.visualizer_style : 'auto',
   }
 }
 

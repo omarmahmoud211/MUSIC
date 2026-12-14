@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens, the rules, the stats, the drop-off map and the shuffle lock. No server is contacted
+// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens, the rules, the stats, the drop-off map, the shuffle lock, the waveform and the visualizers. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -64,6 +64,8 @@ import { barShare, finishRate, listenedFor, peopleOf, pilesBy, rateText, timeAgo
 import { clockAt, dropoffSummary, filled, hundred, outline, partAt, sideNumbers, stopsOf, stretches, worstStop } from '../../src/lib/dropoff.ts'
 import { createListens, SEND_TRIES } from '../../src/player/listens.ts'
 import { createLocks } from '../../src/player/locks.ts'
+import { barCount, barLeft, WAVE_BAR, WAVE_FLOOR, WAVE_GAP, waveBars } from '../../src/lib/waveform.ts'
+import { autoStyle, bassOf, DRIFT_FAST, DRIFT_SLOW, energyOf, follow, frameCount, highsOf, isSetting, levelsAt, loudestStart, makeParticles, midsOf, seeded, stepParticles, styleFor, styleLabel, visualizerColors, VISUALIZER_STYLES } from '../../src/lib/visualizer.ts'
 import { lockChoiceOf, lockHint, lockLabel, lockShare, locksShuffle, progressOf, shuffleLockOf } from '../../src/lib/progressInfo.ts'
 import { CANNOT_PLAY, createPlayer, NOT_AVAILABLE } from '../../src/player/player.ts'
 import { following, nextRepeat, playOrder, preceding, upNext } from '../../src/player/queue.ts'
@@ -1747,6 +1749,99 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   check('the summary says how the listens ended, and where most stopped', dropoffSummary({ heard: steps, exits, listens: 8, finished: 3 }, 180_000) === '8 listens. 3 played to the end, 5 stopped before it. Most stops, 2, were around 1:12.')
   check('it names no worst place when every stop stands alone', dropoffSummary({ heard: steps, exits: hundred([0, 1, 0, 1]), listens: 3, finished: 1 }, 180_000) === '3 listens. 1 played to the end, 2 stopped before it.')
   check('and is short when all played through, or nobody started', dropoffSummary({ heard: flat(2), exits: flat(0), listens: 2, finished: 2 }, 180_000) === '2 listens. All of them played to the end.' && dropoffSummary({ heard: flat(1), exits: flat(0), listens: 1, finished: 1 }, 180_000) === '1 listen. It played to the end.' && dropoffSummary({ heard: flat(0), exits: flat(0), listens: 0, finished: 0 }, 180_000) === 'Nobody has started this song yet.')
+}
+
+// ---------------------------------------------------------------------------
+// The waveform and the visualizers (step 3.1): from the analysis file to what is drawn.
+{
+  const show = (value) => JSON.stringify(value)
+  const near = (a, b, by = 1e-6) => Math.abs(a - b) <= by
+
+  // --- The waveform ---
+  check('a bar is 3 pixels with 2 between: 68 fit across a phone, and never fewer than 12', barCount(342) === 68 && barCount(343) === 69 && barCount(20) === 12 && barCount(0) === 0 && barCount(-5) === 0)
+  check('there are never more bars than the song has peaks', barCount(10_000) === 800 && barCount(10_000, 100) === 100)
+  const ramp = Uint8Array.from({ length: 800 }, (_, at) => Math.floor(at / 100) * 32)
+  const eight = waveBars(ramp, 8)
+  check('each bar is as tall as the loudest moment of its stretch, the tallest full height', eight.length === 8 && eight[7] === 1 && near(eight[4], 128 / 224) && near(eight[1], 32 / 224), show(eight))
+  check('a silent stretch still shows as a dot', eight[0] === WAVE_FLOOR && waveBars(new Uint8Array(800), 5).every((bar) => bar === WAVE_FLOOR))
+  const spike = new Uint8Array(800)
+  spike[401] = 90
+  check('one loud moment is not lost between bars, and a quiet song is drawn to full height', show(waveBars(spike, 4)) === show([WAVE_FLOOR, WAVE_FLOOR, 1, WAVE_FLOOR]))
+  check('more bars than peaks repeats peaks instead of leaving holes', waveBars(Uint8Array.from([255, 0, 255]), 6).length === 6 && show(waveBars(Uint8Array.from([255, 0, 255]), 6)) === show([1, 1, WAVE_FLOOR, WAVE_FLOOR, 1, 1]))
+  check('no bars asked for, none made', waveBars(ramp, 0).length === 0)
+  check('the bars are spread from edge to edge', barLeft(0, 68, 342) === 0 && near(barLeft(67, 68, 342), 342 - WAVE_BAR) && near(barLeft(1, 68, 342) - barLeft(0, 68, 342), (342 - WAVE_BAR) / 67) && barLeft(0, 1, 342) === 0)
+  check('with 68 bars across 342 pixels, neighbours stand about 2 pixels apart', near((342 - WAVE_BAR) / 67 - WAVE_BAR, WAVE_GAP, 0.1))
+
+  // --- What the visualizers read ---
+  // Three moments: silence, then bass only at full strength, then everything at half.
+  const levels = new Uint8Array(3 * BAND_COUNT)
+  for (let band = 0; band < 4; band++) levels[BAND_COUNT + band] = 255
+  for (let band = 0; band < BAND_COUNT; band++) levels[2 * BAND_COUNT + band] = 128
+  const song = { levels }
+  check('the analysis has twenty moments a second', frameCount(song) === 3 && frameCount({ levels: new Uint8Array(0) }) === 0)
+  check('at a saved moment the bands are read as they are, from 0 to 1', show([...levelsAt(song, 0.05)].map((value) => Math.round(value * 100))) === show([100, 100, 100, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
+  const between = levelsAt(song, 0.025)
+  check('between two moments they glide', near(between[0], 0.5) && near(between[4], 0) && near(levelsAt(song, 0.075)[0], (255 + 128) / 2 / 255) && near(levelsAt(song, 0.075)[10], 64 / 255))
+  check('before the start and after the end the first and last moments hold', near(levelsAt(song, -3)[0], 0) && near(levelsAt(song, 99)[9], 128 / 255) && near(levelsAt(song, 99)[0], 128 / 255))
+  check('a song without an analysis, or a clock that says nothing, reads as silence', levelsAt({ levels: new Uint8Array(0) }, 1).every((value) => value === 0) && levelsAt(song, Number.NaN).every((value) => value === 0))
+  const into = new Float32Array(BAND_COUNT)
+  check('the answer is written into the list given, so nothing new is made for every picture', levelsAt(song, 0.05, into) === into && into[0] === 1)
+  const bassy = levelsAt(song, 0.05)
+  check('the bands fall into bass, middle and high notes', bassOf(bassy) === 1 && midsOf(bassy) === 0 && highsOf(bassy) === 0 && near(energyOf(bassy), 0.25))
+
+  // --- Smoothing ---
+  check('a value follows its target quickly on the way up, slowly on the way down', follow(0, 1, 0.05, 24, 6.5) > 0.65 && follow(1, 0, 0.05, 24, 6.5) > 0.7 && follow(1, 0, 0.05, 24, 6.5) < 0.75)
+  check('it never overshoots, and no time passing changes nothing', follow(0, 1, 10, 24, 6.5) <= 1 && follow(0.2, 1, 0, 24, 6.5) === 0.2 && follow(0.2, 1, -1, 24, 6.5) === 0.2 && follow(0.4, 0.4, 0.1, 24, 6.5) === 0.4)
+  let value = 0
+  for (let step = 0; step < 60; step++) value = follow(value, 0.8, 1 / 60, 24, 6.5)
+  check('after a second it has arrived', near(value, 0.8, 0.001), value)
+
+  // --- Auto ---
+  const whole = (bands) => ({ levels: Uint8Array.from({ length: 200 * BAND_COUNT }, (_, at) => bands[at % BAND_COUNT]) })
+  const calm = whole(new Array(BAND_COUNT).fill(60))
+  const boomy = whole([...new Array(4).fill(240), ...new Array(6).fill(150), ...new Array(6).fill(90)])
+  const bright = whole(new Array(BAND_COUNT).fill(170))
+  check('Auto gives a calm song Particles', autoStyle(calm) === 'particles')
+  check('a song led by its bass Glow', autoStyle(boomy) === 'glow')
+  check('and any other song Bars', autoStyle(bright) === 'bars')
+  check('a song with no analysis at all gets Particles too', autoStyle({ levels: new Uint8Array(0) }) === 'particles')
+  check('the same song always gets the same answer', autoStyle(boomy) === 'glow' && autoStyle(boomy) === autoStyle(boomy))
+  check('a song set to a style keeps it; only Auto picks', styleFor('bars', calm) === 'bars' && styleFor('glow', bright) === 'glow' && styleFor('particles', boomy) === 'particles' && styleFor('auto', boomy) === 'glow')
+  check('there are four settings, Auto first, each with a name and a line that explains it', show(VISUALIZER_STYLES.map((entry) => entry.value)) === show(['auto', 'glow', 'bars', 'particles']) && VISUALIZER_STYLES.every((entry) => entry.label && entry.says.length > 20) && styleLabel('glow') === 'Glow' && styleLabel('auto') === 'Auto')
+  check('anything else is not a setting', isSetting('bars') && isSetting('auto') && !isSetting('Bars') && !isSetting('') && !isSetting(null) && !isSetting(3))
+
+  // --- The loudest stretch, for the editor's preview ---
+  const swell = { levels: Uint8Array.from({ length: 400 * BAND_COUNT }, (_, at) => { const frame = Math.floor(at / BAND_COUNT); return frame >= 200 && frame < 300 ? 220 : 40 }) }
+  check('the loudest five seconds of a song are found', loudestStart(swell, 5) === 10, loudestStart(swell, 5))
+  check('a stretch longer than the loud part still covers it', loudestStart(swell, 8) >= 7 && loudestStart(swell, 8) <= 10, loudestStart(swell, 8))
+  check('a stretch longer than the song starts at its start, and so does no song at all', loudestStart(swell, 500) === 0 && loudestStart({ levels: new Uint8Array(0) }, 5) === 0)
+
+  // --- Colors ---
+  const theme = { accent: '#FF6663', deep: '#020a26', muted: '#9aa5c4', text: '#f2f5ff' }
+  check('the accent comes first, then the cover colors that show against the backdrop (a dark blue on a darker blue does not)', show(visualizerColors(theme, ['#0b3954', '#ff6663', '#e0ff4f', '#bfd7ea', '#fefffe'])) === show(['#ff6663', '#e0ff4f', '#bfd7ea', '#fefffe']), show(visualizerColors(theme, ['#0b3954', '#ff6663', '#e0ff4f', '#bfd7ea', '#fefffe'])))
+  check('a color too close to the backdrop is left out', !visualizerColors(theme, ['#030b28', '#e0ff4f']).includes('#030b28') && visualizerColors(theme, ['#030b28', '#e0ff4f']).includes('#e0ff4f'))
+  check('there are never more than four, and none twice', visualizerColors(theme, ['#ff6663', '#FF6663', '#e0ff4f', '#bfd7ea', '#fefffe', '#aaffaa']).length === 4 && new Set(visualizerColors(theme, ['#ff6663', '#FF6663', '#e0ff4f'])).size === visualizerColors(theme, ['#ff6663', '#FF6663', '#e0ff4f']).length)
+  check('without a cover there are still two colors to paint with', show(visualizerColors(theme, null)) === show(['#ff6663', '#9aa5c4']) && visualizerColors({ ...theme, muted: '#ff6663' }, []).length === 2)
+
+  // --- Particles ---
+  check('the same seed gives the same numbers, all from 0 up to 1', show([seeded(7)(), seeded(7)()]) === show([seeded(7)(), seeded(7)()]) && seeded(7)() !== seeded(8)() && Array.from({ length: 500 }, seeded(3)).every((number) => number >= 0 && number < 1))
+  const specks = makeParticles(40, seeded(1))
+  check('particles start spread over the whole screen', specks.length === 40 && specks.every((speck) => speck.x >= 0 && speck.x < 1 && speck.y >= 0 && speck.y < 1 && speck.size >= 0 && speck.size < 1 && speck.pace >= 0.35 && speck.pace <= 1) && makeParticles(0).length === 0 && makeParticles(-3).length === 0)
+  const quiet = makeParticles(40, seeded(1))
+  const loud = makeParticles(40, seeded(1))
+  stepParticles(quiet, 1, 0, seeded(2))
+  stepParticles(loud, 1, 1, seeded(2))
+  const climbed = (now) => now.reduce((sum, speck, at) => sum + (specks[at].y - speck.y), 0) / now.length
+  check('they climb, slowly in silence', climbed(quiet) > 0 && climbed(quiet) < DRIFT_SLOW, climbed(quiet))
+  check('each at its own pace', near(quiet[0].y, specks[0].y - DRIFT_SLOW * specks[0].pace) && near(quiet[1].y, specks[1].y - DRIFT_SLOW * specks[1].pace))
+  check('and many times faster when the music is at full strength', loud.every((speck, at) => speck.y === 1.04 || near(speck.y, specks[at].y - DRIFT_FAST * specks[at].pace)) && loud.some((speck) => speck.y !== 1.04) && DRIFT_FAST / DRIFT_SLOW >= 20)
+  const top = [{ x: 0.5, y: -0.03, size: 0.5, pace: 1, sway: 0, color: 0 }]
+  stepParticles(top, 0.1, 1, () => 0.25)
+  check('one that leaves at the top comes back in at the bottom, somewhere else', top[0].y === 1.04 && top[0].x === 0.25, show(top[0]))
+  const still = makeParticles(5, seeded(4))
+  const before = show(still)
+  stepParticles(still, 0, 1)
+  check('no time passing moves nothing', show(still) === before)
 }
 
 const failed = results.filter((passed) => !passed).length

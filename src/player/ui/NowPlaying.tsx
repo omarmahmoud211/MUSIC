@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import Cover from '../../components/Cover.tsx'
 import { ChevronDownIcon, CreditsIcon, LockIcon, LyricsIcon, NextIcon, PreviousIcon, QueueIcon, RepeatIcon, ShuffleIcon } from '../../components/icons.tsx'
@@ -9,11 +9,15 @@ import { loadPlayingCredits } from '../../lib/library.ts'
 import { lockHint, lockLabel } from '../../lib/progressInfo.ts'
 import { creditLines, formatDuration } from '../../lib/songs.ts'
 import { themeVariables } from '../../lib/theme.ts'
+import { styleFor, visualizerColors } from '../../lib/visualizer.ts'
 import { player, useCurrentTrack, usePlayer, useProgress } from '../app.ts'
 import type { PlayerTrack } from '../player.ts'
 import type { Repeat } from '../queue.ts'
 import LyricsView from './LyricsView.tsx'
+import { useAnalysis } from './useAnalysis.ts'
 import { useLyrics } from './useLyrics.ts'
+import { useReducedMotion } from './useReducedMotion.ts'
+import Visualizer from './Visualizer.tsx'
 import { PlayGlyph, PlayingBars, TitleLine } from './parts.tsx'
 import SeekBar from './SeekBar.tsx'
 import Sheet from './Sheet.tsx'
@@ -49,6 +53,16 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
   const lyrics = useLyrics(track?.versionId)
   const showLyrics = wantLyrics && lyrics.length > 0
   const closeButton = useRef<HTMLButtonElement>(null)
+  // The song's analysis file gives the time bar its waveform and the
+  // backdrop its visualizer. A device that asks for less motion gets the
+  // waveform and a backdrop that stands still.
+  const analysis = useAnalysis(track?.versionId, track?.analysisPath)
+  const calm = useReducedMotion()
+  const jumps = usePlayer((state) => state.jumps)
+  const theme = track?.theme
+  const palette = track?.palette
+  const colors = useMemo(() => (theme ? visualizerColors(theme, palette ?? null) : []), [theme, palette])
+  const style = track && analysis && !calm ? styleFor(track.visualizer, analysis) : null
 
   // The page under it stays where it is, and Escape closes the screen.
   useEffect(() => {
@@ -72,15 +86,28 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Now playing" style={themeVariables(track.theme)} className="rise fixed inset-0 z-40 overflow-clip bg-page-deep text-ink">
-      {/* The release's colors, drifting slowly. */}
+      {/* The release's colors, drifting slowly. Under a visualizer they keep still. */}
       <div
         aria-hidden="true"
-        className="drift pointer-events-none absolute -inset-[25%]"
+        className={`${style ? '' : 'drift'} pointer-events-none absolute -inset-[25%]`}
         style={{
           background:
             'radial-gradient(58% 48% at 30% 22%, var(--page), transparent 72%), radial-gradient(46% 42% at 78% 78%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 70%), radial-gradient(40% 36% at 74% 12%, var(--surface), transparent 70%)',
         }}
       />
+      {/* The visualizer is the backdrop: behind the cover, the words and the buttons. */}
+      {style && analysis && (
+        <Visualizer
+          key={track.versionId}
+          analysis={analysis}
+          style={style}
+          colors={colors}
+          time={() => player.position().time}
+          running={status === 'playing'}
+          again={jumps}
+          className="fade-in absolute inset-0 h-full w-full"
+        />
+      )}
 
       <div className="relative mx-auto flex h-full w-full max-w-md flex-col px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] md:max-w-4xl md:px-10">
         <header className="flex items-center gap-3">
@@ -132,7 +159,7 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
               )}
             </div>
 
-            <SeekBar />
+            <SeekBar peaks={analysis?.peaks ?? null} />
 
             <div className="flex items-center justify-between">
               {shuffleLocked ? (

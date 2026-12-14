@@ -5,6 +5,7 @@ import { SONG_TITLE_MAX } from './songs.ts'
 import { supabase } from './supabase.ts'
 import type { Track } from './trackRead.ts'
 import { uploadLarge } from './upload.ts'
+import type { VisualizerSetting } from './visualizer.ts'
 
 // The tracks of a release, and the songs behind them. The database decides who
 // may do each of these: for anyone but the admin the changes fail, and reading
@@ -33,6 +34,14 @@ export async function saveSong(songId: string, changes: SongChanges): Promise<Pi
   const { data, error } = await supabase.from('songs').update(changes).eq('id', songId).select('title, features').single()
   if (error) throw explain(error, 'save the song')
   return data
+}
+
+// The visualizer of a song: one of the styles, or "auto" (the app picks).
+export async function saveVisualizer(songId: string, style: VisualizerSetting): Promise<VisualizerSetting> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.from('songs').update({ visualizer_style: style }).eq('id', songId).select('visualizer_style').single()
+  if (error) throw explain(error, 'save the visualizer')
+  return data.visualizer_style
 }
 
 // Uploads a song and its analysis file to a new place and answers with that
@@ -80,7 +89,7 @@ export async function registerTrack(releaseId: string, place: SongPlace, title: 
     p_duration_ms: durationMs,
   })
   if (error) throw explain(error, 'add the track')
-  return { songId: place.songId, title: cut, features: [], versionId: place.versionId, durationMs, audioPath: audioPath(place) }
+  return { songId: place.songId, title: cut, features: [], versionId: place.versionId, durationMs, audioPath: audioPath(place), analysisPath: analysisPath(place), visualizer: 'auto' }
 }
 
 // Saves a new order. songIds is the whole tracklist, first track first.

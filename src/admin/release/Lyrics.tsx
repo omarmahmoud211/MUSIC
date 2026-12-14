@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ErrorNote } from '../../components/form.tsx'
 import { lyricsSummary, timingProgress } from '../../lib/lyrics.ts'
-import { themeOf } from '../../lib/releases.ts'
+import { paletteOf, themeOf } from '../../lib/releases.ts'
 import type { Track } from '../../lib/tracks.ts'
 import type { PlayerTrack } from '../../player/player.ts'
 import { quietButton, SaveNote } from '../parts.tsx'
@@ -56,6 +56,9 @@ function Page({ track, versionId, audioPath }: { track: Track; versionId: string
       releaseTitle: release.title,
       coverPath: release.cover_path,
       theme: themeOf(release),
+      palette: paletteOf(release),
+      analysisPath: track.analysisPath,
+      visualizer: track.visualizer,
     }),
     [track, versionId, audioPath, release],
   )

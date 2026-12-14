@@ -42,8 +42,8 @@ export interface Tracklist {
   move(from: number, to: number): void
   // Fails with the server's reason when the track could not be removed.
   remove(songId: string): Promise<void>
-  // Notes a title or features that a row saved by itself.
-  patch(songId: string, changes: Partial<Pick<Track, 'title' | 'features'>>): void
+  // Notes a title, features or a visualizer that a screen saved by itself.
+  patch(songId: string, changes: Partial<Pick<Track, 'title' | 'features' | 'visualizer'>>): void
   // Done when no change is waiting or on its way any more.
   settled(): Promise<void>
 }

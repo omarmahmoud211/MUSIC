@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { usernameToEmail } from '../lib/auth.ts'
+import { forgetAnalyses } from '../lib/analysisStore.ts'
 import { forgetLibrary } from '../lib/library.ts'
 import { forgetLyrics } from '../lib/lyricsStore.ts'
 import { forgetAllMediaLinks } from '../lib/media.ts'
@@ -43,6 +44,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       forgetLibrary()
       forgetAllMediaLinks()
       forgetLyrics()
+      forgetAnalyses()
       player.stop()
       locks.clear()
     }

@@ -1,5 +1,6 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Theme } from '../lib/theme.ts'
+import type { VisualizerSetting } from '../lib/visualizer.ts'
 import { following, nextRepeat, playOrder, preceding, type Repeat } from './queue.ts'
 
 // The player: one for the whole app. It owns the queue and tells the one
@@ -31,6 +32,11 @@ export interface PlayerTrack {
   coverPath: string | null
   // The colors of its release.
   theme: Theme
+  // The five colors of its release's cover, when it has one.
+  palette: string[] | null
+  // Where its analysis file lives, and the visualizer picked for it.
+  analysisPath: string | null
+  visualizer: VisualizerSetting
 }
 
 //   idle     nothing is loaded
