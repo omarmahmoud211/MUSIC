@@ -67,6 +67,19 @@ const SECTIONS: Section[] = [
       </Icon>
     ),
   },
+  {
+    to: '/admin/rules',
+    label: 'Rules',
+    // Three sliders.
+    icon: (
+      <Icon>
+        <path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h10M18 17.5h2" />
+        <circle cx="15" cy="6.5" r="2" />
+        <circle cx="9" cy="12" r="2" />
+        <circle cx="16" cy="17.5" r="2" />
+      </Icon>
+    ),
+  },
 ]
 
 export default function AdminLayout() {

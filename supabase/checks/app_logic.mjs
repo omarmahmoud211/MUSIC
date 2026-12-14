@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide and the counting of listens. No server is contacted
+// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens and the rules. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -59,6 +59,7 @@ import { createTracklist } from '../../src/lib/tracklist.ts'
 import { createTrackQueue } from '../../src/lib/trackQueue.ts'
 import { plural } from '../../src/lib/words.ts'
 import { clock } from '../../src/player/clock.ts'
+import { ruleExample, ruleProblem, RULES, SHUFFLE_LOCK, stepped, typedNumber } from '../../src/lib/rulesInfo.ts'
 import { createListens, SEND_TRIES } from '../../src/player/listens.ts'
 import { CANNOT_PLAY, createPlayer, NOT_AVAILABLE } from '../../src/player/player.ts'
 import { following, nextRepeat, playOrder, preceding, upNext } from '../../src/player/queue.ts'
@@ -1555,6 +1556,28 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
     await pass()
     check('the first full listen of a session is announced, once', show(w.fulls) === show(['song']), show(w.fulls))
   }
+}
+
+// ---------------------------------------------------------------------------
+// The Rules screen (step 2.2): what may be typed, the plus and minus steps,
+// and the sentences that say what a number means.
+{
+  const show = (value) => JSON.stringify(value)
+  const rule = (key) => RULES.find((one) => one.key === key)
+  check('there are five number rules, each once, each starting inside its own limits', RULES.length === 5 && new Set(RULES.map((one) => one.key)).size === 5 && RULES.every((one) => one.start >= one.min && one.start <= one.max && one.step >= 1 && one.title && one.says))
+  check('they start as the plan says: 30 seconds, 80%, 10 a day, 24 hours, 20 reactions, shuffle locked', show(RULES.map((one) => one.start)) === show([30, 80, 10, 24, 20]) && SHUFFLE_LOCK.start === true)
+  check('a typed number is read, spaces around it and all', typedNumber(' 45 ') === 45 && typedNumber('0') === 0 && typedNumber('007') === 7)
+  check('anything else is not a number', ['', ' ', 'abc', '4.5', '-3', '1e3', '12 seconds', '٣٠', '1234567'].every((text) => typedNumber(text) === null))
+  check('a number inside the limits is fine', ['1', '30', '600'].every((text) => ruleProblem(rule('play_seconds'), text) === null) && ruleProblem(rule('reactions_per_song'), '0') === null)
+  check('one outside them is refused, with the limits in words', ruleProblem(rule('play_seconds'), '0') === 'Type a whole number from 1 to 600.' && ruleProblem(rule('play_seconds'), '601') !== null && ruleProblem(rule('full_listen_percent'), '101') === 'Type a whole number from 1 to 100.' && ruleProblem(rule('day_one_hours'), '') !== null)
+  check('plus and minus go to the next round step', stepped(rule('play_seconds'), '30', 1) === 35 && stepped(rule('play_seconds'), '30', -1) === 25 && stepped(rule('play_seconds'), '32', 1) === 35 && stepped(rule('play_seconds'), '32', -1) === 30)
+  check('and stop at the limits', stepped(rule('play_seconds'), '600', 1) === 600 && stepped(rule('play_seconds'), '3', -1) === 1 && stepped(rule('play_seconds'), '1', -1) === 1 && stepped(rule('full_listen_percent'), '98', 1) === 100 && stepped(rule('reactions_per_song'), '0', -1) === 0)
+  check('from a box that holds no number they start at the starting value', stepped(rule('daily_full_listen_cap'), 'abc', 1) === 11 && stepped(rule('daily_full_listen_cap'), '', -1) === 9)
+  check('a play is said as a time into a 3-minute song', ruleExample(rule('play_seconds'), 30) === 'A 3-minute song counts as a play 0:30 in.' && ruleExample(rule('play_seconds'), 95).includes('1:35') && ruleExample(rule('play_seconds'), 200).includes('nearly all of it'))
+  check('a full listen too', ruleExample(rule('full_listen_percent'), 80) === 'A 3-minute song is a full listen after 2:24 of it was heard.' && ruleExample(rule('full_listen_percent'), 50).includes('1:30'))
+  check('100% says that it is counted from 98%', ruleExample(rule('full_listen_percent'), 100).includes('2:56') && ruleExample(rule('full_listen_percent'), 100).includes('counted from 98%') && !ruleExample(rule('full_listen_percent'), 98).includes('counted from'))
+  check('long Day One windows are also said in days', ruleExample(rule('day_one_hours'), 24) === null && ruleExample(rule('day_one_hours'), 72) === 'That is 3 days.' && ruleExample(rule('day_one_hours'), 60) === 'That is 2.5 days.')
+  check('the words after a number fit the number', rule('play_seconds').unit(1) === 'second' && rule('play_seconds').unit(30) === 'seconds' && rule('day_one_hours').unit(1).startsWith('hour '))
 }
 
 const failed = results.filter((passed) => !passed).length

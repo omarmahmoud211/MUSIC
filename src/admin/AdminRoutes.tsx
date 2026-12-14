@@ -12,6 +12,7 @@ import ReleaseWizard from './release/ReleaseWizard.tsx'
 import SongEditor from './release/SongEditor.tsx'
 import Tracks from './release/Tracks.tsx'
 import Releases from './Releases.tsx'
+import Rules from './Rules.tsx'
 
 // Every admin screen. This file and everything it uses is downloaded only when
 // the admin opens the admin panel, so friends never load it.
@@ -33,6 +34,7 @@ export default function AdminRoutes() {
           <Route path="publish" element={<Publish />} />
         </Route>
         <Route path="friends" element={<Friends />} />
+        <Route path="rules" element={<Rules />} />
         <Route path="*" element={<NoSuchScreen />} />
       </Route>
     </Routes>

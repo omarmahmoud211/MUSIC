@@ -925,6 +925,50 @@ update public.settings set play_seconds = 30, full_listen_percent = 80, daily_fu
 update public.song_versions set duration_ms = 180000 where id = '00000000-0000-4000-d000-000000000002';
 
 -- ---------------------------------------------------------------------------
+-- 3h. The Rules screen (step 2.2)
+-- ---------------------------------------------------------------------------
+-- The starting rules, whatever the real ones are at the moment.
+update public.settings set play_seconds = 30, full_listen_percent = 80, daily_full_listen_cap = 10, default_shuffle_lock = true, day_one_hours = 24, reactions_per_song = 20;
+
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('a friend reads every rule', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select play_seconds || ' / ' || full_listen_percent || ' / ' || daily_full_listen_cap || ' / ' || default_shuffle_lock || ' / ' || day_one_hours || ' / ' || reactions_per_song from public.settings$$, '30 / 80 / 10 / true / 24 / 20'),
+  ('a friend cannot switch the shuffle lock', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (update public.settings set default_shuffle_lock = false returning 1) select count(*) from x$$, '0'),
+  ('nor add a second set of rules', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (insert into public.settings (id) values (2) returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('the admin cannot add a second set of rules either', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.settings (id) values (2) returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('nor delete the rules', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (delete from public.settings returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('the admin changes every rule', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.settings set play_seconds = 45, full_listen_percent = 100, daily_full_listen_cap = 3, default_shuffle_lock = false, day_one_hours = 48, reactions_per_song = 0 where id = 1 returning *)
+     select play_seconds || ' / ' || full_listen_percent || ' / ' || daily_full_listen_cap || ' / ' || default_shuffle_lock || ' / ' || day_one_hours || ' / ' || reactions_per_song from x$$, '45 / 100 / 3 / false / 48 / 0'),
+  ('a play rule of 0 seconds is refused', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.settings set play_seconds = 0 returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('and one of more than 10 minutes', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.settings set play_seconds = 601 returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('a full listen of 0% is refused', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.settings set full_listen_percent = 0 returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('and of more than 100%', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.settings set full_listen_percent = 101 returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('a daily limit of 0 is refused', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.settings set daily_full_listen_cap = 0 returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('a Day One of 0 hours is refused', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.settings set day_one_hours = 0 returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('and of more than 30 days', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.settings set day_one_hours = 721 returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('fewer than 0 reactions is refused', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.settings set reactions_per_song = -1 returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('after those refusals the rules are as the admin left them', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select play_seconds || ' / ' || full_listen_percent || ' / ' || daily_full_listen_cap || ' / ' || default_shuffle_lock || ' / ' || day_one_hours || ' / ' || reactions_per_song from public.settings$$, '45 / 100 / 3 / false / 48 / 0')
+) as t (n, u, s, e);
+
+-- Back to the starting rules.
+update public.settings set play_seconds = 30, full_listen_percent = 80, daily_full_listen_cap = 10, default_shuffle_lock = true, day_one_hours = 24, reactions_per_song = 20;
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 
