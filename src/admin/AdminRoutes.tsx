@@ -4,6 +4,7 @@ import Dashboard from './Dashboard.tsx'
 import Friends from './Friends.tsx'
 import Audience from './release/Audience.tsx'
 import Basics from './release/Basics.tsx'
+import Extras from './release/Extras.tsx'
 import Look from './release/Look.tsx'
 import Lyrics from './release/Lyrics.tsx'
 import Preview from './release/Preview.tsx'
@@ -32,6 +33,7 @@ export default function AdminRoutes() {
           <Route path="tracks/:songId" element={<SongEditor />} />
           <Route path="tracks/:songId/lyrics" element={<Lyrics />} />
           <Route path="look" element={<Look />} />
+          <Route path="extras" element={<Extras />} />
           <Route path="audience" element={<Audience />} />
           <Route path="preview" element={<Preview />} />
           <Route path="publish" element={<Publish />} />

@@ -197,7 +197,7 @@ try {
   id = (await page.path()).split('/').pop()
   await page.need('No cover yet')
   const steps = await page.js(`[...document.querySelectorAll('nav[aria-label="Steps of this release"] a')].map((link) => link.innerText).join(' | ')`)
-  check('the wizard has its six steps', steps === 'Basics | Tracks | Look | Audience | Preview | Publish', steps)
+  check('the wizard has its seven steps', steps === 'Basics | Tracks | Look | Extras | Audience | Preview | Publish', steps)
   check('the steps fit a phone screen, in two rows', await fitsScreen())
 
   await page.click('Publish')
@@ -321,8 +321,11 @@ try {
   const draft = await makeRelease(draftTitle, 'single')
 
   // --- The Publish step -------------------------------------------------------------------
+  await page.click('Next: Extras')
+  check('Look leads on to the Extras step', await page.waitFor(async () => (await page.path()) === `/admin/releases/${id}/extras`), await page.path())
+  await page.need('Next: Audience')
   await page.click('Next: Audience')
-  check('Look leads on to the Audience step', await page.waitFor(async () => (await page.path()) === `/admin/releases/${id}/audience`), await page.path())
+  check('and that to the Audience step', await page.waitFor(async () => (await page.path()) === `/admin/releases/${id}/audience`), await page.path())
   await page.need('Next: Preview')
   await page.click('Next: Preview')
   await page.waitFor(async () => (await page.path()) === `/admin/releases/${id}/preview`)

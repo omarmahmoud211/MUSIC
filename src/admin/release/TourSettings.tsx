@@ -140,8 +140,9 @@ function Note() {
 
 type Stage = { name: 'idle' } | { name: 'checking' } | { name: 'uploading'; done: number } | { name: 'asking' } | { name: 'removing' }
 
-// One file of the tour: what is there now, and the buttons to choose, replace and remove it.
-function FileCard({
+// One file of the tour: what is there now, and the buttons to choose, replace
+// and remove it. The extras editor uses it for its files too.
+export function FileCard({
   name,
   title,
   says,

@@ -28,7 +28,7 @@ export default function Audience() {
       <Who />
       <When />
       <Teaser />
-      <StepLinks back={{ to: '../look', label: 'Back' }} next={{ to: '../preview', label: 'Next: Preview' }} />
+      <StepLinks back={{ to: '../extras', label: 'Back' }} next={{ to: '../preview', label: 'Next: Preview' }} />
     </div>
   )
 }

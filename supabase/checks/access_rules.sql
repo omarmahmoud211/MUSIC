@@ -1542,6 +1542,274 @@ select set_config('storage.allow_delete_query', 'true', true);
 delete from storage.objects where bucket_id = 'media' and name like 'songs/00000000-0000-4000-c000-00000000004%';
 
 -- ---------------------------------------------------------------------------
+-- 3n. Extras and the rules that open them (step 4.1)
+-- ---------------------------------------------------------------------------
+-- One more release, out for everyone:
+--   b000-...61  an EP of two tracks (songs 61 and 62)
+-- and eleven extras, each with one file in its own folder:
+--   e000-...60  on the hidden song of release 1, always open
+--   e000-...61  on release 61, a note, always open
+--   e000-...62  on song 61, opens after 2 full listens of song 61
+--   e000-...63  on release 61, opens when release 61 is completed, secret until then
+--   e000-...64  on release 61, opens tomorrow
+--   e000-...65  on song 62, opens when all friends together have 3 full listens of song 61
+--   e000-...66  on release 61, opened by hand only
+--   e000-...67  on the draft (release 4), always open
+--   e000-...68  on release 2 (friend one only), always open
+--   e000-...69  on release 61, opens at 4 full listens of the release's songs by all friends, secret until then
+--   e000-...70  on song 62, opens after 5 listens of a song that is then deleted
+insert into public.releases (id, title, type, status, release_at, audience_mode) values
+  ('00000000-0000-4000-b000-000000000061', 'Extras', 'ep', 'live', now() - interval '1 day', 'everyone');
+insert into public.songs (id, title) values
+  ('00000000-0000-4000-c000-000000000061', 'Song 61'),
+  ('00000000-0000-4000-c000-000000000062', 'Song 62'),
+  ('00000000-0000-4000-c000-000000000063', 'A song that goes');
+insert into public.song_versions (id, song_id, label, audio_path, duration_ms)
+select ('00000000-0000-4000-d000-0000000000' || n)::uuid, ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'First',
+  'songs/00000000-0000-4000-c000-0000000000' || n || '/00000000-0000-4000-d000-0000000000' || n || '/audio.mp3', 180000
+from generate_series(61, 62) as n;
+update public.songs set current_version_id = replace(id::text, '-c000-', '-d000-')::uuid where id::text in ('00000000-0000-4000-c000-000000000061', '00000000-0000-4000-c000-000000000062');
+insert into public.release_tracks (release_id, song_id, position) values
+  ('00000000-0000-4000-b000-000000000061', '00000000-0000-4000-c000-000000000061', 1),
+  ('00000000-0000-4000-b000-000000000061', '00000000-0000-4000-c000-000000000062', 2);
+
+insert into public.extras (id, release_id, song_id, kind, title, body, media_path, position, show_when_locked, rule_type, rule_threshold, rule_song_id, rule_release_id, rule_unlock_at)
+select ('00000000-0000-4000-e000-0000000000' || x.n)::uuid, x.release_id::uuid, x.song_id::uuid, x.kind::public.extra_kind, 'Extra ' || x.n, 'Words of ' || x.n,
+  'extras/00000000-0000-4000-e000-0000000000' || x.n || '/file', x.n, x.shown, x.rule::public.extra_rule, x.threshold, x.rule_song::uuid, x.rule_release::uuid, x.unlock_at
+from (values
+  (60, null, '00000000-0000-4000-c000-000000000005', 'note', true, 'always', null, null, null, null::timestamptz),
+  (61, '00000000-0000-4000-b000-000000000061', null, 'note', true, 'always', null, null, null, null),
+  (62, null, '00000000-0000-4000-c000-000000000061', 'audio', true, 'song_listens', 2, '00000000-0000-4000-c000-000000000061', null, null),
+  (63, '00000000-0000-4000-b000-000000000061', null, 'note', false, 'release_complete', null, null, '00000000-0000-4000-b000-000000000061', null),
+  (64, '00000000-0000-4000-b000-000000000061', null, 'images', true, 'date', null, null, null, now() + interval '1 day'),
+  (65, null, '00000000-0000-4000-c000-000000000062', 'audio', true, 'group_goal', 3, '00000000-0000-4000-c000-000000000061', null, null),
+  (66, '00000000-0000-4000-b000-000000000061', null, 'video', true, 'manual', null, null, null, null),
+  (67, '00000000-0000-4000-b000-000000000004', null, 'note', true, 'always', null, null, null, null),
+  (68, '00000000-0000-4000-b000-000000000002', null, 'note', true, 'always', null, null, null, null),
+  (69, '00000000-0000-4000-b000-000000000061', null, 'note', false, 'group_goal', 4, null, '00000000-0000-4000-b000-000000000061', null),
+  (70, null, '00000000-0000-4000-c000-000000000062', 'audio', true, 'song_listens', 5, '00000000-0000-4000-c000-000000000063', null, null)
+) as x (n, release_id, song_id, kind, shown, rule, threshold, rule_song, rule_release, unlock_at);
+insert into storage.objects (bucket_id, name)
+select 'media', 'extras/00000000-0000-4000-e000-0000000000' || n || '/file' from generate_series(60, 70) as n;
+
+-- What release_extras says of release 61: each extra, open or locked, and how far along.
+insert into q values
+  ('extras', $$select count(*) from public.extras where id::text like '00000000-0000-4000-e000-%'$$),
+  ('extras of 61', $$select coalesce(string_agg(right(id::text, 2) || ' ' || case when unlocked then 'open' else 'locked' end || coalesce(' ' || have || '/' || need, ''), ', ' order by id), 'none')
+     from public.release_extras('00000000-0000-4000-b000-000000000061')$$);
+
+-- Only the admin writes extras and opens them by hand.
+select pg_temp.check_as(p.who || ' cannot ' || f.n, p.uid, f.s, case when p.uid is null then 'ERROR 42501' else f.e end)
+from (values
+  ('friend', '00000000-0000-4000-a000-000000000002'::uuid),
+  ('account without profile', '00000000-0000-4000-a000-000000000004'::uuid),
+  ('visitor', null::uuid)
+) as p (who, uid),
+(values
+  ('add an extra',
+   $$with x as (insert into public.extras (release_id, kind, title) values ('00000000-0000-4000-b000-000000000061', 'note', 'Mine') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('change an extra',
+   $$with x as (update public.extras set rule_type = 'always', title = 'Open now' where id::text like '00000000-0000-4000-e000-%' returning 1) select count(*) from x$$, '0'),
+  ('delete an extra',
+   $$with x as (delete from public.extras where id::text like '00000000-0000-4000-e000-%' returning 1) select count(*) from x$$, '0'),
+  ('open an extra by hand',
+   $$with x as (insert into public.manual_unlocks (extra_id, user_id) values ('00000000-0000-4000-e000-000000000066', null) returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('read what was opened by hand',
+   $$select count(*) from public.manual_unlocks$$, '0')
+) as f (n, s, e);
+
+-- What the table itself refuses, even from the admin.
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('an extra cannot belong to a release and a song at once',
+   $$with x as (insert into public.extras (release_id, song_id, kind) values ('00000000-0000-4000-b000-000000000061', '00000000-0000-4000-c000-000000000061', 'note') returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('nor to nothing',
+   $$with x as (insert into public.extras (kind) values ('note') returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('its file must be in its own folder',
+   $$with x as (update public.extras set media_path = 'extras/00000000-0000-4000-e000-000000000062/file' where id = '00000000-0000-4000-e000-000000000061' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('or anywhere else in the bucket',
+   $$with x as (update public.extras set media_path = 'songs/00000000-0000-4000-c000-000000000061/00000000-0000-4000-d000-000000000061/audio.mp3' where id = '00000000-0000-4000-e000-000000000061' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('a rule cannot ask for zero listens',
+   $$with x as (update public.extras set rule_threshold = 0 where id = '00000000-0000-4000-e000-000000000062' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('nor look at a song and a release at once',
+   $$with x as (update public.extras set rule_release_id = '00000000-0000-4000-b000-000000000061' where id = '00000000-0000-4000-e000-000000000062' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('a title has a longest length',
+   $$with x as (update public.extras set title = repeat('x', 81) where id = '00000000-0000-4000-e000-000000000061' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('the admin reads every extra', (select sql from q where name = 'extras'), '11')
+) as t (n, s, e);
+
+-- Before anybody has listened.
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('a friend reads only the extras that are open for them', '00000000-0000-4000-a000-000000000002'::uuid, (select sql from q where name = 'extras'), '2'),
+  ('which are the always-open ones of releases they can see', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select string_agg(right(id::text, 2), ',' order by id) from public.extras where id::text like '00000000-0000-4000-e000-%'$$, '61,68'),
+  ('a friend outside an audience does not get that release''s extra', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select string_agg(right(id::text, 2), ',' order by id) from public.extras where id::text like '00000000-0000-4000-e000-%'$$, '61'),
+  ('an account without a profile reads none', '00000000-0000-4000-a000-000000000004'::uuid, (select sql from q where name = 'extras'), '0'),
+  ('a visitor is refused', null::uuid, (select sql from q where name = 'extras'), 'ERROR 42501'),
+  ('the list for a friend: open ones, and locked ones that may be shown, with progress', '00000000-0000-4000-a000-000000000002'::uuid,
+   (select sql from q where name = 'extras of 61'), '61 open, 62 locked 0/2, 64 locked, 65 locked 0/3, 66 locked, 70 locked 0/5'),
+  ('a locked extra comes without its words and its file', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.release_extras('00000000-0000-4000-b000-000000000061') where not unlocked and (body is not null or media_path is not null)$$, '0'),
+  ('but with its title and its kind', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select title || ' ' || kind from public.release_extras('00000000-0000-4000-b000-000000000061') where id = '00000000-0000-4000-e000-000000000062'$$, 'Extra 62 audio'),
+  ('an open one comes whole', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select body || ' ' || media_path from public.release_extras('00000000-0000-4000-b000-000000000061') where id = '00000000-0000-4000-e000-000000000061'$$,
+   'Words of 61 extras/00000000-0000-4000-e000-000000000061/file'),
+  ('a dated one says when it opens', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select (unlock_at = now() + interval '1 day')::text from public.release_extras('00000000-0000-4000-b000-000000000061') where id = '00000000-0000-4000-e000-000000000064'$$, 'true'),
+  ('the list of a draft is empty for a friend', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.release_extras('00000000-0000-4000-b000-000000000004')$$, '0'),
+  ('so is the list of a release they are not in the audience of', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select count(*) from public.release_extras('00000000-0000-4000-b000-000000000002')$$, '0'),
+  ('the friend who is in it gets it', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.release_extras('00000000-0000-4000-b000-000000000002')$$, '1'),
+  ('an extra on a hidden track is not listed', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.release_extras('00000000-0000-4000-b000-000000000001')$$, '0'),
+  ('an account without a profile gets no list', '00000000-0000-4000-a000-000000000004'::uuid,
+   $$select count(*) from public.release_extras('00000000-0000-4000-b000-000000000061')$$, '0'),
+  ('a visitor is refused the list', null::uuid,
+   $$select count(*) from public.release_extras('00000000-0000-4000-b000-000000000061')$$, 'ERROR 42501'),
+  ('the admin gets every extra of the release, open', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) || ' ' || bool_and(unlocked) from public.release_extras('00000000-0000-4000-b000-000000000061')$$, '8 true')
+) as t (n, u, s, e);
+
+-- Files follow the same rules.
+select pg_temp.file_as(who, uid, 'extras/00000000-0000-4000-e000-0000000000' || n || '/file', e)
+from (values
+  ('friend one', '00000000-0000-4000-a000-000000000002'::uuid, 61, '1'),
+  ('friend one', '00000000-0000-4000-a000-000000000002'::uuid, 62, '0'),
+  ('friend one', '00000000-0000-4000-a000-000000000002'::uuid, 63, '0'),
+  ('friend one', '00000000-0000-4000-a000-000000000002'::uuid, 64, '0'),
+  ('friend one', '00000000-0000-4000-a000-000000000002'::uuid, 66, '0'),
+  ('friend one', '00000000-0000-4000-a000-000000000002'::uuid, 67, '0'),
+  ('friend one', '00000000-0000-4000-a000-000000000002'::uuid, 68, '1'),
+  ('friend one', '00000000-0000-4000-a000-000000000002'::uuid, 60, '0'),
+  ('friend two', '00000000-0000-4000-a000-000000000003'::uuid, 68, '0'),
+  ('account without profile', '00000000-0000-4000-a000-000000000004'::uuid, 61, '0'),
+  ('visitor', null::uuid, 61, '0'),
+  ('admin', '00000000-0000-4000-a000-000000000001'::uuid, 63, '1')
+) as t (who, uid, n, e);
+
+-- Song listens. Friend one hears song 61 once, then a second time.
+select pg_temp.full_listen(81, 2, 61, 61, 50);
+select pg_temp.check_as('one listen of two: still locked, and the row says 1 of 2', '00000000-0000-4000-a000-000000000002',
+  (select sql from q where name = 'extras of 61'), '61 open, 62 locked 1/2, 64 locked, 65 locked 1/3, 66 locked, 70 locked 0/5');
+select pg_temp.full_listen(82, 2, 61, 61, 40);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('two listens: the extra opens', '00000000-0000-4000-a000-000000000002'::uuid,
+   (select sql from q where name = 'extras of 61'), '61 open, 62 open 2/2, 64 locked, 65 locked 2/3, 66 locked, 70 locked 0/5'),
+  ('its row can be read', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select body from public.extras where id = '00000000-0000-4000-e000-000000000062'$$, 'Words of 62'),
+  ('not by the friend who has not listened', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select count(*) from public.extras where id = '00000000-0000-4000-e000-000000000062'$$, '0'),
+  ('who sees their own count, not the other friend''s', '00000000-0000-4000-a000-000000000003'::uuid,
+   (select sql from q where name = 'extras of 61'), '61 open, 62 locked 0/2, 64 locked, 65 locked 2/3, 66 locked, 70 locked 0/5')
+) as t (n, u, s, e);
+select pg_temp.file_as(who, uid, 'extras/00000000-0000-4000-e000-000000000062/file', e)
+from (values
+  ('friend one, after two listens,', '00000000-0000-4000-a000-000000000002'::uuid, '1'),
+  ('friend two, without them,', '00000000-0000-4000-a000-000000000003'::uuid, '0')
+) as t (who, uid, e);
+
+-- The group goal: 3 full listens of song 61 by all friends together. The
+-- admin's own listen does not count; friend two's does.
+select pg_temp.full_listen(83, 1, 61, 61, 35);
+select pg_temp.check_as('the admin''s listen does not count toward a group goal', '00000000-0000-4000-a000-000000000002',
+  (select sql from q where name = 'extras of 61'), '61 open, 62 open 2/2, 64 locked, 65 locked 2/3, 66 locked, 70 locked 0/5');
+select pg_temp.full_listen(84, 3, 61, 61, 30);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('the third listen by a friend opens the group goal for the one who listened', '00000000-0000-4000-a000-000000000003'::uuid,
+   (select sql from q where name = 'extras of 61'), '61 open, 62 locked 1/2, 64 locked, 65 open 3/3, 66 locked, 70 locked 0/5'),
+  ('and for the other friend too', '00000000-0000-4000-a000-000000000002'::uuid,
+   (select sql from q where name = 'extras of 61'), '61 open, 62 open 2/2, 64 locked, 65 open 3/3, 66 locked, 70 locked 0/5'),
+  ('nobody has completed the release yet', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(61), 'none')
+) as t (n, u, s, e);
+
+-- Friend one hears the second track: the release is completed, and all
+-- friends together now have 4 full listens of its songs.
+select pg_temp.full_listen(85, 2, 62, 61, 20);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('completing the release opens its secret extra, and the fourth listen the secret group goal', '00000000-0000-4000-a000-000000000002'::uuid,
+   (select sql from q where name = 'extras of 61'), '61 open, 62 open 2/2, 63 open 2/2, 64 locked, 65 open 3/3, 66 locked, 69 open 4/4, 70 locked 0/5'),
+  ('the friend who has not completed it gets the group goal only', '00000000-0000-4000-a000-000000000003'::uuid,
+   (select sql from q where name = 'extras of 61'), '61 open, 62 locked 1/2, 64 locked, 65 open 3/3, 66 locked, 69 open 4/4, 70 locked 0/5')
+) as t (n, u, s, e);
+select pg_temp.file_as(who, uid, 'extras/00000000-0000-4000-e000-0000000000' || n || '/file', e)
+from (values
+  ('friend one, who completed the release,', '00000000-0000-4000-a000-000000000002'::uuid, 63, '1'),
+  ('friend two, who did not,', '00000000-0000-4000-a000-000000000003'::uuid, 63, '0'),
+  ('friend two, with the group goal reached,', '00000000-0000-4000-a000-000000000003'::uuid, 69, '1')
+) as t (who, uid, n, e);
+
+-- The date, and opening by hand.
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('the admin moves a date into the past', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.extras set rule_unlock_at = now() - interval '1 minute' where id = '00000000-0000-4000-e000-000000000064' returning 1) select count(*) from x$$, '1'),
+  ('and the dated extra is open', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select count(*) from public.extras where id = '00000000-0000-4000-e000-000000000064'$$, '1'),
+  ('the admin opens an extra by hand for one friend', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.manual_unlocks (extra_id, user_id) values ('00000000-0000-4000-e000-000000000066', '00000000-0000-4000-a000-000000000003') returning 1) select count(*) from x$$, '1'),
+  ('that friend has it', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select count(*) from public.extras where id = '00000000-0000-4000-e000-000000000066'$$, '1'),
+  ('the other does not', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.extras where id = '00000000-0000-4000-e000-000000000066'$$, '0'),
+  ('the same friend cannot be listed twice', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.manual_unlocks (extra_id, user_id) values ('00000000-0000-4000-e000-000000000066', '00000000-0000-4000-a000-000000000003') returning 1) select count(*) from x$$, 'ERROR 23505'),
+  ('the admin opens it for everyone', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.manual_unlocks (extra_id, user_id) values ('00000000-0000-4000-e000-000000000066', null) returning 1) select count(*) from x$$, '1'),
+  ('"everyone" cannot be listed twice either', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.manual_unlocks (extra_id, user_id) values ('00000000-0000-4000-e000-000000000066', null) returning 1) select count(*) from x$$, 'ERROR 23505'),
+  ('now the other friend has it too', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.extras where id = '00000000-0000-4000-e000-000000000066'$$, '1'),
+  ('friends still cannot read who got what by hand', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.manual_unlocks$$, '0'),
+  ('the admin takes both back', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (delete from public.manual_unlocks where extra_id = '00000000-0000-4000-e000-000000000066' returning 1) select count(*) from x$$, '2'),
+  ('and it is locked again', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select count(*) from public.extras where id = '00000000-0000-4000-e000-000000000066'$$, '0'),
+  ('any extra can be opened by hand, whatever its rule', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.manual_unlocks (extra_id, user_id) values ('00000000-0000-4000-e000-000000000062', '00000000-0000-4000-a000-000000000003') returning 1) select count(*) from x$$, '1'),
+  ('the friend with one listen of two has it', '00000000-0000-4000-a000-000000000003'::uuid,
+   (select sql from q where name = 'extras of 61'), '61 open, 62 open 1/2, 64 open, 65 open 3/3, 66 locked, 69 open 4/4, 70 locked 0/5'),
+  ('opening by hand does not reach past the audience', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.manual_unlocks (extra_id, user_id) values ('00000000-0000-4000-e000-000000000067', null), ('00000000-0000-4000-e000-000000000060', null) returning 1) select count(*) from x$$, '2'),
+  ('an extra of a draft stays out of reach', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.extras where id in ('00000000-0000-4000-e000-000000000067', '00000000-0000-4000-e000-000000000060')$$, '0')
+) as t (n, u, s, e);
+select pg_temp.file_as('friend one, even after it was opened by hand,', '00000000-0000-4000-a000-000000000002', 'extras/00000000-0000-4000-e000-000000000067/file', '0');
+
+-- A rule that loses its song, and an extra that is deleted.
+delete from public.songs where id = '00000000-0000-4000-c000-000000000063';
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('when the song a rule looks at is deleted, the extra stays', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select rule_type || ' ' || coalesce(rule_song_id::text, 'no song') from public.extras where id = '00000000-0000-4000-e000-000000000070'$$, 'song_listens no song'),
+  ('and stays shut, with no progress to show', '00000000-0000-4000-a000-000000000002'::uuid,
+   (select sql from q where name = 'extras of 61'), '61 open, 62 open 2/2, 63 open 2/2, 64 open, 65 open 3/3, 66 locked, 69 open 4/4, 70 locked'),
+  ('the admin deletes an extra', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (delete from public.extras where id = '00000000-0000-4000-e000-000000000061' returning 1) select count(*) from x$$, '1'),
+  ('and one that was opened by hand', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (delete from public.extras where id = '00000000-0000-4000-e000-000000000062' returning 1) select count(*) from x$$, '1')
+) as t (n, u, s, e);
+select pg_temp.check_as('what was opened by hand goes with it', '00000000-0000-4000-a000-000000000001',
+  $$select count(*) from public.manual_unlocks where extra_id = '00000000-0000-4000-e000-000000000062'$$, '0');
+select pg_temp.file_as('friend one, once the extra is deleted,', '00000000-0000-4000-a000-000000000002', 'extras/00000000-0000-4000-e000-000000000061/file', '0');
+
+-- The extra release, its songs, the extras and their files go again.
+delete from public.extras where id::text like '00000000-0000-4000-e000-%';
+delete from public.songs where id::text like '00000000-0000-4000-c000-00000000006%';
+delete from public.releases where id = '00000000-0000-4000-b000-000000000061';
+delete from q where name in ('extras', 'extras of 61');
+select set_config('storage.allow_delete_query', 'true', true);
+delete from storage.objects where bucket_id = 'media' and (name like 'extras/00000000-0000-4000-e000-00000000006%' or name like 'extras/00000000-0000-4000-e000-000000000070%');
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

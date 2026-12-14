@@ -1,5 +1,6 @@
 import type { PreparedCover } from './cover.ts'
 import { explain, explainStorage, NO_SERVER } from './errors.ts'
+import { extraFoldersOf } from './extras.ts'
 import { forgetMediaLink, listFiles, MEDIA_BUCKET, removeFiles } from './media.ts'
 import type { Release } from './releaseInfo.ts'
 import { allSaved } from './saver.ts'
@@ -91,13 +92,13 @@ export async function saveCover(id: string, prepared: PreparedCover): Promise<Re
   return data
 }
 
-// Deletes a release for good, with its cover and with every song that is on
-// no other release. The files go first: if that fails the release is still
+// Deletes a release for good, with its cover, its extras and with every song
+// that is on no other release. The files go first: if that fails the release is still
 // there and the delete can simply be tried again.
 export async function deleteRelease(id: string): Promise<void> {
   if (!supabase) throw new Error(NO_SERVER)
   const songs = await songsOnlyOn(id)
-  const folders = [`releases/${id}`, ...songs.map((songId) => `songs/${songId}`)]
+  const folders = [`releases/${id}`, ...songs.map((songId) => `songs/${songId}`), ...(await extraFoldersOf(id, songs))]
   const files = (await Promise.all(folders.map((folder) => listFiles(folder)))).flat()
   await removeFiles(files)
 

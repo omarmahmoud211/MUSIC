@@ -1,5 +1,6 @@
 import type { PreparedSong } from './audio.ts'
 import { explain, explainStorage, NO_SERVER } from './errors.ts'
+import { extraFoldersOf } from './extras.ts'
 import { loopPath } from './loopVideo.ts'
 import { listFiles, MEDIA_BUCKET, removeFiles } from './media.ts'
 import { SONG_TITLE_MAX } from './songs.ts'
@@ -226,7 +227,10 @@ export async function removeTrack(releaseId: string, songId: string): Promise<vo
   if (!supabase) throw new Error(NO_SERVER)
   const elsewhere = await supabase.from('release_tracks').select('release_id').eq('song_id', songId).neq('release_id', releaseId).limit(1)
   if (elsewhere.error) throw explain(elsewhere.error, 'remove the track')
-  if (elsewhere.data.length === 0) await removeFiles(await listFiles(`songs/${songId}`))
+  if (elsewhere.data.length === 0) {
+    const folders = [`songs/${songId}`, ...(await extraFoldersOf(null, [songId]))]
+    await removeFiles((await Promise.all(folders.map((folder) => listFiles(folder)))).flat())
+  }
   const { error } = await supabase.rpc('remove_track', { p_release_id: releaseId, p_song_id: songId })
   if (error) throw explain(error, 'remove the track')
 }

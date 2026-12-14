@@ -172,7 +172,7 @@ export default function Look() {
 
       <TourSettings />
 
-      <StepLinks back={{ to: '../tracks', label: 'Back' }} next={{ to: '../audience', label: 'Next: Audience' }} />
+      <StepLinks back={{ to: '../tracks', label: 'Back' }} next={{ to: '../extras', label: 'Next: Extras' }} />
     </div>
   )
 }

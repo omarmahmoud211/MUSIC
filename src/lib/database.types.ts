@@ -57,6 +57,90 @@ export type Database = {
           },
         ]
       }
+      extras: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          kind: Database["public"]["Enums"]["extra_kind"]
+          media_path: string | null
+          position: number
+          release_id: string | null
+          rule_release_id: string | null
+          rule_song_id: string | null
+          rule_threshold: number | null
+          rule_type: Database["public"]["Enums"]["extra_rule"]
+          rule_unlock_at: string | null
+          show_when_locked: boolean
+          song_id: string | null
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string
+          created_at?: string
+          id?: string
+          kind: Database["public"]["Enums"]["extra_kind"]
+          media_path?: string | null
+          position?: number
+          release_id?: string | null
+          rule_release_id?: string | null
+          rule_song_id?: string | null
+          rule_threshold?: number | null
+          rule_type?: Database["public"]["Enums"]["extra_rule"]
+          rule_unlock_at?: string | null
+          show_when_locked?: boolean
+          song_id?: string | null
+          title?: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["extra_kind"]
+          media_path?: string | null
+          position?: number
+          release_id?: string | null
+          rule_release_id?: string | null
+          rule_song_id?: string | null
+          rule_threshold?: number | null
+          rule_type?: Database["public"]["Enums"]["extra_rule"]
+          rule_unlock_at?: string | null
+          show_when_locked?: boolean
+          song_id?: string | null
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "extras_release_id_fkey"
+            columns: ["release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "extras_rule_release_id_fkey"
+            columns: ["rule_release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "extras_rule_song_id_fkey"
+            columns: ["rule_song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "extras_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invites: {
         Row: {
           code: string
@@ -181,6 +265,40 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "song_versions"
             referencedColumns: ["song_id", "id"]
+          },
+        ]
+      }
+      manual_unlocks: {
+        Row: {
+          created_at: string
+          extra_id: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          extra_id: string
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          extra_id?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "manual_unlocks_extra_id_fkey"
+            columns: ["extra_id"]
+            isOneToOne: false
+            referencedRelation: "extras"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "manual_unlocks_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -683,6 +801,26 @@ export type Database = {
       }
       net_check: { Args: Record<PropertyKey, never>; Returns: string }
       publish_release: { Args: { p_release_id: string }; Returns: string }
+      release_extras: {
+        Args: { p_release_id: string }
+        Returns: {
+          body: string
+          have: number
+          id: string
+          kind: Database["public"]["Enums"]["extra_kind"]
+          media_path: string
+          need: number
+          position: number
+          release_id: string
+          rule_release_id: string
+          rule_song_id: string
+          rule_type: Database["public"]["Enums"]["extra_rule"]
+          song_id: string
+          title: string
+          unlock_at: string
+          unlocked: boolean
+        }[]
+      }
       release_progress: {
         Args: { p_release_id: string }
         Returns: {
@@ -752,6 +890,20 @@ export type Database = {
     }
     Enums: {
       audience_mode: "everyone" | "selected"
+      extra_kind:
+        | "audio"
+        | "note"
+        | "images"
+        | "video"
+        | "visualizer"
+        | "hidden_track"
+      extra_rule:
+        | "always"
+        | "song_listens"
+        | "release_complete"
+        | "date"
+        | "group_goal"
+        | "manual"
       invite_kind: "invite" | "reset"
       listen_end: "finished" | "skipped" | "closed"
       release_status: "draft" | "scheduled" | "live"
@@ -888,6 +1040,22 @@ export const Constants = {
   public: {
     Enums: {
       audience_mode: ["everyone", "selected"],
+      extra_kind: [
+        "audio",
+        "note",
+        "images",
+        "video",
+        "visualizer",
+        "hidden_track",
+      ],
+      extra_rule: [
+        "always",
+        "song_listens",
+        "release_complete",
+        "date",
+        "group_goal",
+        "manual",
+      ],
       invite_kind: ["invite", "reset"],
       listen_end: ["finished", "skipped", "closed"],
       release_status: ["draft", "scheduled", "live"],

@@ -7,6 +7,7 @@ import { formatDuration } from '../../lib/songs.ts'
 import type { Track } from '../../lib/tracks.ts'
 import { card, SaveNote, StepLinks } from '../parts.tsx'
 import { CreditsEditor } from './Credits.tsx'
+import ExtrasEditor from './ExtrasEditor.tsx'
 import SongDeluxe from './SongDeluxe.tsx'
 import SongLook from './SongLook.tsx'
 import SongLoop from './SongLoop.tsx'
@@ -15,8 +16,8 @@ import TrackOfRoute, { BackLink } from './TrackOfRoute.tsx'
 import { useSongFields } from './useSongFields.ts'
 
 // The page of one song of a release: its title, its featured artists, its
-// lyrics, its mixes, its look (the visualizer and the loop video) and its
-// credits. A deluxe track also says when it comes out.
+// lyrics, its mixes, its look (the visualizer and the loop video), its
+// extras and its credits. A deluxe track also says when it comes out.
 
 const backLink = <BackLink to="../tracks">Tracks</BackLink>
 
@@ -96,6 +97,12 @@ function Editor({ track, number, count }: { track: Track; number: number; count:
       <SongLook track={track} />
 
       <SongLoop track={track} />
+
+      <ExtrasEditor
+        songId={track.songId}
+        title="Behind the song and extras"
+        hint="What belongs to this song besides the music: the story behind it, a voice memo, photos, a demo, another loop video. Each has a rule that says when it opens for a friend."
+      />
 
       <CreditsEditor
         owner={{ songId: track.songId }}

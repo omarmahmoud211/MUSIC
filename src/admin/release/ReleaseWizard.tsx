@@ -13,8 +13,7 @@ import type { WizardContext } from './wizard.ts'
 import { createReleaseWork } from './work.ts'
 
 // The frame around the steps of one release: it loads the release, shows its
-// name and state, and hands it to the step on screen. A later build step adds
-// one more wizard step here (extras).
+// name and state, and hands it to the step on screen.
 
 type Loaded = { status: 'loading' } | { status: 'missing' } | { status: 'error'; message: string } | { status: 'ready'; release: Release }
 
@@ -24,6 +23,7 @@ const STEPS = [
   { to: '.', label: 'Basics', end: true },
   { to: 'tracks', label: 'Tracks', end: false },
   { to: 'look', label: 'Look', end: false },
+  { to: 'extras', label: 'Extras', end: false },
   { to: 'audience', label: 'Audience', end: false },
   { to: 'preview', label: 'Preview', end: false },
   { to: 'publish', label: 'Publish', end: false },
@@ -149,8 +149,8 @@ function Steps({ release, update }: { release: Release; update: (saved: Partial<
         </p>
       </div>
 
-      {/* Six steps do not fit side by side on a phone: there they stand in two rows of three. */}
-      <nav aria-label="Steps of this release" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+      {/* Seven steps do not fit side by side on a phone: there they stand in two rows. */}
+      <nav aria-label="Steps of this release" className="grid grid-cols-4 gap-2 sm:grid-cols-7">
         {STEPS.map((step) => (
           <NavLink
             key={step.label}

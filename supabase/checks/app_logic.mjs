@@ -38,6 +38,32 @@ import {
   toLrc,
   toPlain,
 } from '../../src/lib/lyrics.ts'
+import {
+  EXTRA_AUDIO_MAX_BYTES,
+  EXTRA_KINDS,
+  EXTRA_RULES,
+  EXTRA_TITLE_MAX,
+  extraAudioPath,
+  extraAudioProblem,
+  extraFolder,
+  extraImagePath,
+  extraVideoPath,
+  GROUP_GOAL_DEFAULT,
+  isRule,
+  kindLabel,
+  kindsFor,
+  LISTENS_DEFAULT,
+  lockedLine,
+  lockedShare,
+  nextPhotoNumber,
+  parseThreshold,
+  photosIn,
+  photoSize,
+  ruleOf,
+  ruleProblem as extraRuleProblem,
+  ruleSentence,
+  tidyTitle,
+} from '../../src/lib/extraInfo.ts'
 import { byEdition, deluxeDrop, isNew, isOut, listMixes, MIX_NAME_MAX, mixCount, NEW_DAYS, oldestFirst, tidyMixName, withMix } from '../../src/lib/versionInfo.ts'
 import {
   effectLabel,
@@ -2082,6 +2108,70 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   check('a set time is read on Cairo\u2019s clock', same(deluxeDrop('later', '2026-12-25', '21:00', now), { at: '2026-12-25T19:00:00.000Z' }))
   check('a day or time that is missing or not real is refused', 'problem' in deluxeDrop('later', '', '21:00', now) && 'problem' in deluxeDrop('later', '2026-12-25', '', now) && 'problem' in deluxeDrop('later', '2026-02-30', '21:00', now))
   check('so is a time that has passed', deluxeDrop('later', '2026-12-20', '13:59', now).problem?.includes('passed') === true && 'at' in deluxeDrop('later', '2026-12-20', '14:01', now))
+}
+
+// ---------------------------------------------------------------------------
+// Extras (step 4.1): the kinds, the rules that open them and what each still
+// needs, what a friend reads under a locked one, and where the files go.
+{
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const home = { releaseId: 'rel', songId: null }
+  const songHome = { releaseId: 'rel', songId: 'song' }
+  const none = { threshold: null, songId: null, releaseId: null, unlockAt: null }
+  const always = { type: 'always', ...none }
+  const now = Date.parse('2026-12-20T12:00:00Z')
+  const nameOf = (id) => ({ song: 'Night Drive' })[id] ?? null
+  // The Rules screen has a function of the same name.
+  const ruleProblem = extraRuleProblem
+
+  check('a release can get a note, audio or photos; a song also a loop video and a visualizer style', same(kindsFor(false), ['note', 'audio', 'images']) && same(kindsFor(true), ['note', 'audio', 'images', 'video', 'visualizer']))
+  check('every kind has a name, also the hidden track that is made elsewhere', EXTRA_KINDS.every((kind) => kindLabel(kind.value) === kind.label) && kindLabel('hidden_track') === 'Hidden track' && kindLabel('images') === 'Photos')
+  check('there are six rules, and only those count as one', EXTRA_RULES.length === 6 && EXTRA_RULES.every((rule) => isRule(rule.value)) && !isRule('never') && !isRule(null))
+
+  // Picking a rule.
+  check('picking the rule it already has changes nothing', ruleOf('always', always, home) === always)
+  check('listens of a song start at three, of the extra\u2019s own song', same(ruleOf('song_listens', always, songHome), { ...none, type: 'song_listens', threshold: LISTENS_DEFAULT, songId: 'song' }) && LISTENS_DEFAULT === 3)
+  check('for a release\u2019s extra the song still has to be picked', ruleOf('song_listens', always, home).songId === null)
+  check('completing means completing this release', same(ruleOf('release_complete', always, home), { ...none, type: 'release_complete', releaseId: 'rel' }))
+  check('a group goal starts at 25: of the song for a song\u2019s extra, of the whole release otherwise', same(ruleOf('group_goal', always, songHome), { ...none, type: 'group_goal', threshold: GROUP_GOAL_DEFAULT, songId: 'song' }) && same(ruleOf('group_goal', always, home), { ...none, type: 'group_goal', threshold: 25, releaseId: 'rel' }))
+  check('a rule keeps only what its kind uses', same(ruleOf('manual', { type: 'song_listens', threshold: 5, songId: 'song', releaseId: null, unlockAt: null }, songHome), { ...none, type: 'manual' }) && same(ruleOf('always', { type: 'date', ...none, unlockAt: '2026-12-25T19:00:00.000Z' }, home), { ...none, type: 'always' }))
+  check('a song picked before is kept when the rule turns to listens', ruleOf('song_listens', { type: 'group_goal', threshold: 25, songId: 'other', releaseId: null, unlockAt: null }, songHome).songId === 'other')
+
+  // What a rule still needs.
+  check('always, by hand and a finished rule need nothing', ruleProblem(always) === null && ruleProblem({ type: 'manual', ...none }) === null && ruleProblem({ type: 'song_listens', ...none, threshold: 3, songId: 'song' }) === null && ruleProblem({ type: 'release_complete', ...none, releaseId: 'rel' }) === null)
+  check('listens need a song and a number', ruleProblem({ type: 'song_listens', ...none, threshold: 3 })?.includes('Pick the song') === true && ruleProblem({ type: 'song_listens', ...none, songId: 'song' })?.includes('how many') === true && ruleProblem({ type: 'song_listens', ...none, songId: 'song', threshold: 0 }) !== null && ruleProblem({ type: 'song_listens', ...none, songId: 'song', threshold: 2.5 }) !== null)
+  check('a date needs a real day and time', ruleProblem({ type: 'date', ...none }) !== null && ruleProblem({ type: 'date', ...none, unlockAt: 'soon' }) !== null && ruleProblem({ type: 'date', ...none, unlockAt: '2026-12-25T19:00:00.000Z' }) === null)
+  check('a group goal needs something to count and a number', ruleProblem({ type: 'group_goal', ...none, threshold: 25 })?.includes('counted') === true && ruleProblem({ type: 'group_goal', ...none, releaseId: 'rel' }) !== null && ruleProblem({ type: 'group_goal', ...none, releaseId: 'rel', threshold: 25 }) === null)
+  check('a rule that lost its release says so', ruleProblem({ type: 'release_complete', ...none }) !== null)
+  check('a number of listens is a whole number from 1 up', parseThreshold(' 12 ') === 12 && parseThreshold('1') === 1 && parseThreshold('100000') === 100000 && parseThreshold('100001') === null && parseThreshold('0') === null && parseThreshold('3.5') === null && parseThreshold('-2') === null && parseThreshold('five') === null && parseThreshold('') === null)
+
+  // In words, for the admin.
+  check('listens of a song, in a sentence', ruleSentence({ type: 'song_listens', ...none, threshold: 3, songId: 'song' }, nameOf, now) === 'Opens for a friend after 3 full listens of \u201cNight Drive\u201d.' && ruleSentence({ type: 'song_listens', ...none, threshold: 1, songId: 'song' }, nameOf, now).includes('after 1 full listen of'))
+  check('a song that is not on the release is said to be so', ruleSentence({ type: 'song_listens', ...none, threshold: 3, songId: 'gone' }, nameOf, now).includes('a song that is not on this release'))
+  check('a group goal of the release, and of a song', ruleSentence({ type: 'group_goal', ...none, threshold: 25, releaseId: 'rel' }, nameOf, now) === 'Opens for everyone once all friends together have 25 full listens of this release.' && ruleSentence({ type: 'group_goal', ...none, threshold: 25, songId: 'song' }, nameOf, now).endsWith('of \u201cNight Drive\u201d.'))
+  check('a date ahead "opens", a date behind "is open since", on Cairo\u2019s clock', ruleSentence({ type: 'date', ...none, unlockAt: '2026-12-25T19:00:00.000Z' }, nameOf, now) === 'Opens for everyone Fri 25 Dec, 21:00 (Cairo time).' && ruleSentence({ type: 'date', ...none, unlockAt: '2026-12-19T19:00:00.000Z' }, nameOf, now).startsWith('Open for everyone since Sat 19 Dec, 21:00'))
+  check('the other rules, in a sentence', ruleSentence(always, nameOf, now).startsWith('Open for every friend') && ruleSentence({ type: 'manual', ...none }, nameOf, now).includes('by hand') && ruleSentence({ type: 'release_complete', ...none, releaseId: 'rel' }, nameOf, now).includes('every track of this release'))
+  check('a rule that is not finished says so and nothing else', ruleSentence({ type: 'date', ...none }, nameOf, now).startsWith('Not finished'))
+  check('a title loses its spare spaces and is cut at 80 letters', tidyTitle('  First   demo ') === 'First demo' && tidyTitle('x'.repeat(100)).length === EXTRA_TITLE_MAX && EXTRA_TITLE_MAX === 80)
+
+  // What a friend reads under a locked extra.
+  check('listens: 2 of 5 listens', lockedLine({ ruleType: 'song_listens', have: 2, need: 5, unlockAt: null }) === '2 of 5 listens' && lockedLine({ ruleType: 'song_listens', have: 0, need: 1, unlockAt: null }) === '0 of 1 listen')
+  check('never more than it needs', lockedLine({ ruleType: 'song_listens', have: 9, need: 5, unlockAt: null }) === '5 of 5 listens')
+  check('the group goal reads like the spec: Crew listens 18 / 25', lockedLine({ ruleType: 'group_goal', have: 18, need: 25, unlockAt: null }) === 'Crew listens 18 / 25')
+  check('completing a release counts tracks', lockedLine({ ruleType: 'release_complete', have: 3, need: 7, unlockAt: null }) === '3 of 7 tracks heard')
+  check('a date says when', lockedLine({ ruleType: 'date', have: null, need: null, unlockAt: '2026-12-25T19:00:00.000Z' }) === 'Opens Fri 25 Dec, 21:00')
+  check('anything else is simply locked', lockedLine({ ruleType: 'manual', have: null, need: null, unlockAt: null }) === 'Locked' && lockedLine({ ruleType: 'song_listens', have: null, need: null, unlockAt: null }) === 'Locked' && lockedLine({ ruleType: 'date', have: null, need: null, unlockAt: null }) === 'Locked')
+  check('how far along, from 0 to 1', lockedShare({ ruleType: 'group_goal', have: 5, need: 20, unlockAt: null }) === 0.25 && lockedShare({ ruleType: 'group_goal', have: 30, need: 20, unlockAt: null }) === 1 && lockedShare({ ruleType: 'manual', have: null, need: null, unlockAt: null }) === null && lockedShare({ ruleType: 'song_listens', have: 1, need: 0, unlockAt: null }) === null)
+
+  // Files.
+  check('every file of an extra is inside its own folder', [extraAudioPath('e1', 'abc', 'm4a'), extraVideoPath('e1', 'abc'), extraImagePath('e1', 4, 'abc')].every((path) => path.startsWith(extraFolder('e1') + '/')) && extraFolder('e1') === 'extras/e1')
+  check('the files are named for what they are', extraAudioPath('e1', 'abc', 'mp3') === 'extras/e1/audio-abc.mp3' && extraVideoPath('e1', 'abc') === 'extras/e1/loop-abc.mp4' && extraImagePath('e1', 4, 'abc') === 'extras/e1/photo-004-abc.jpg')
+  const folder = ['extras/e1/photo-010-zz.jpg', 'extras/e1/audio-abc.mp3', 'extras/e1/photo-002-aa.jpg', 'extras/e1/photo-003-bb.jpg']
+  check('the photos of a folder come in their order, and only the photos', same(photosIn(folder), ['extras/e1/photo-002-aa.jpg', 'extras/e1/photo-003-bb.jpg', 'extras/e1/photo-010-zz.jpg']))
+  check('the next photo gets one more than the highest number', nextPhotoNumber(folder) === 11 && nextPhotoNumber([]) === 1 && nextPhotoNumber(['extras/e1/audio-abc.mp3']) === 1)
+  check('audio must be MP3 or M4A, not empty, and 20 MB at most', extraAudioProblem({ name: 'a.wav', type: 'audio/wav', size: 10 }, null)?.includes('MP3 or M4A') === true && extraAudioProblem({ name: 'a.mp3', type: 'audio/mpeg', size: 0 }, 'mp3') === 'This file is empty.' && extraAudioProblem({ name: 'a.mp3', type: 'audio/mpeg', size: EXTRA_AUDIO_MAX_BYTES + 1 }, 'mp3')?.includes('20 MB at most') === true && extraAudioProblem({ name: 'a.mp3', type: 'audio/mpeg', size: EXTRA_AUDIO_MAX_BYTES }, 'mp3') === null)
+  check('a photo is saved with its longer side at 1600 at most, in its own shape', same(photoSize(4000, 3000), { width: 1600, height: 1200 }) && same(photoSize(3000, 4000), { width: 1200, height: 1600 }))
+  check('and never made bigger than it is', same(photoSize(800, 600), { width: 800, height: 600 }) && same(photoSize(5000, 3), { width: 1600, height: 1 }))
 }
 
 const failed = results.filter((passed) => !passed).length
