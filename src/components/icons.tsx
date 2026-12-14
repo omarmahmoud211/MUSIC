@@ -47,7 +47,7 @@ export function PreviousIcon({ size }: Props) {
 }
 
 // Line icons share one pen.
-function Lines({ size = 24, children }: { size?: number; children: ReactNode }) {
+function Lines({ size = 24, className, children }: { size?: number; className?: string; children: ReactNode }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -60,7 +60,7 @@ function Lines({ size = 24, children }: { size?: number; children: ReactNode }) 
       strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"
-      className="shrink-0"
+      className={className ? `shrink-0 ${className}` : 'shrink-0'}
     >
       {children}
     </svg>
@@ -73,6 +73,16 @@ export function ShuffleIcon({ size }: Props) {
       <path d="M3 7h3.200c1.700 0 3.200.9 4.100 2.300l3.400 5.400c.9 1.400 2.400 2.300 4.100 2.300H21" />
       <path d="M3 17h3.200c1.300 0 2.500-.5 3.400-1.400M14.400 8.400c.9-.9 2.100-1.400 3.400-1.400H21" />
       <path d="m18.500 4.500 2.500 2.500-2.500 2.500M18.500 14.500 21 17l-2.500 2.500" />
+    </Lines>
+  )
+}
+
+// A closed padlock. `rattle` shakes it once (each new number, once more).
+export function LockIcon({ size, rattle = 0 }: Props & { rattle?: number }) {
+  return (
+    <Lines size={size} key={rattle} className={rattle > 0 ? 'lock-rattle' : undefined}>
+      <rect x="5" y="10.500" width="14" height="10" rx="2.500" />
+      <path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500" />
     </Lines>
   )
 }

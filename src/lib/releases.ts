@@ -170,6 +170,16 @@ export async function scheduleRelease(id: string, releaseAt: string): Promise<Re
   return release
 }
 
+// Whether this release locks shuffle (null: as the Rules screen says), and
+// what opens it. The database reads both each time a friend asks how far
+// they are, so a change counts at once.
+export async function saveShuffle(id: string, changes: Partial<Pick<Release, 'shuffle_lock' | 'shuffle_lock_mode'>>): Promise<Release> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.from('releases').update(changes).eq('id', id).select().single()
+  if (error) throw explain(error, 'save the shuffle lock')
+  return data
+}
+
 // The line friends read on the countdown page. Empty takes it away.
 export async function saveTeaser(id: string, text: string): Promise<Release> {
   if (!supabase) throw new Error(NO_SERVER)

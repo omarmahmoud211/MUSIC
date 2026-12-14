@@ -102,12 +102,9 @@ function RulesForm({ settings }: { settings: Settings }) {
         ))}
         <li>
           <section aria-labelledby="shuffle-lock-heading" className={`flex flex-col gap-3 ${card}`}>
-            <div className="flex items-center justify-between gap-3">
-              <h2 id="shuffle-lock-heading" className="text-lg font-semibold">
-                {SHUFFLE_LOCK.title}
-              </h2>
-              <Chip tone="grey">Comes with {SHUFFLE_LOCK.comesWith}</Chip>
-            </div>
+            <h2 id="shuffle-lock-heading" className="text-lg font-semibold">
+              {SHUFFLE_LOCK.title}
+            </h2>
             <p className="text-sm text-neutral-400">{SHUFFLE_LOCK.says}</p>
             <button
               type="button"
@@ -121,7 +118,7 @@ function RulesForm({ settings }: { settings: Settings }) {
               className="flex items-center justify-between gap-4 rounded-xl bg-neutral-900 px-4 py-3 text-left"
             >
               <span id="shuffle-lock-label" className="font-medium">
-                New EPs and albums start with shuffle locked
+                EPs and albums lock shuffle, unless a release says otherwise
               </span>
               <span aria-hidden="true" className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${lock ? 'bg-emerald-500' : 'bg-neutral-700'}`}>
                 <span className={`absolute top-1 left-1 h-5 w-5 rounded-full bg-white transition-transform ${lock ? 'translate-x-5' : ''}`} />

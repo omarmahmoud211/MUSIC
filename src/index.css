@@ -305,8 +305,32 @@ input::-ms-reveal {
   animation: fade-in 260ms ease both;
 }
 
+/* A padlock that is pressed rattles and stays shut. */
+@keyframes lock-rattle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  22% {
+    transform: rotate(-13deg);
+  }
+  52% {
+    transform: rotate(10deg);
+  }
+  78% {
+    transform: rotate(-5deg);
+  }
+}
+svg.lock-rattle {
+  transform-origin: 50% 35%;
+  animation: lock-rattle 440ms ease;
+}
+
 /* A device that asks for less motion gets plain fades and no drifting. */
 @media (prefers-reduced-motion: reduce) {
+  svg.lock-rattle {
+    animation: none;
+  }
   .react,
   .react > svg,
   .react > .react-lift,

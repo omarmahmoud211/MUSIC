@@ -9,7 +9,7 @@ import { createSaver, type SaveState } from '../../lib/saver.ts'
 import { cairoFields, cairoInstant, plannedAt, releaseState, SCHEDULE_AHEAD_MS, TEASER_MAX } from '../../lib/schedule.ts'
 import { cairoDateTime, timeLeft } from '../../lib/time.ts'
 import { plural } from '../../lib/words.ts'
-import { card, quietButton, SaveNote, StepLinks } from '../parts.tsx'
+import { card, Choice, quietButton, SaveNote, StepLinks } from '../parts.tsx'
 import { useFlushOnLeave } from '../useFlushOnLeave.ts'
 import { useNow } from '../useNow.ts'
 import { useWizard } from './wizard.ts'
@@ -30,19 +30,6 @@ export default function Audience() {
       <Teaser />
       <StepLinks back={{ to: '../look', label: 'Back' }} next={{ to: '../preview', label: 'Next: Preview' }} />
     </div>
-  )
-}
-
-// One of two choices, as a big tappable row.
-function Choice({ name, checked, onPick, title, hint }: { name: string; checked: boolean; onPick: () => void; title: string; hint: string }) {
-  return (
-    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 ${checked ? 'border-emerald-400 bg-emerald-500/10' : 'border-neutral-700'}`}>
-      <input type="radio" name={name} checked={checked} onChange={onPick} className="mt-1 h-4 w-4 accent-emerald-400" />
-      <span className="flex flex-col">
-        <span className="font-medium">{title}</span>
-        <span className="text-sm text-neutral-400">{hint}</span>
-      </span>
-    </label>
   )
 }
 

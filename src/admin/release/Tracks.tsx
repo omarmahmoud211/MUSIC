@@ -9,6 +9,7 @@ import type { Track } from '../../lib/tracks.ts'
 import { plural } from '../../lib/words.ts'
 import { card, Confirm, quietButton, SaveNote, StepLinks } from '../parts.tsx'
 import { CreditsEditor } from './Credits.tsx'
+import ShuffleLock from './ShuffleLock.tsx'
 import { useReorder, type Reorder } from './useReorder.ts'
 import { useSongFields } from './useSongFields.ts'
 import { useWizard } from './wizard.ts'
@@ -186,6 +187,8 @@ export default function Tracks() {
         title="Release credits"
         hint="Credits for the whole release, like the cover artist or the studio. Credits for one song go on that song's own page."
       />
+
+      {release.type !== 'single' && <ShuffleLock />}
 
       <StepLinks back={{ to: '..', label: 'Back' }} next={{ to: '../look', label: 'Next: Look' }} />
     </div>

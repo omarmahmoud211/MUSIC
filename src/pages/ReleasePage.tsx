@@ -14,7 +14,7 @@ import { creditLines, formatDuration, formatFeatures, formatTotal } from '../lib
 import { ownDate } from '../lib/time.ts'
 import { loadUpcoming, type Upcoming } from '../lib/upcoming.ts'
 import { plural } from '../lib/words.ts'
-import { player, playerTracks, usePlayer } from '../player/app.ts'
+import { locks, player, playerTracks, usePlayer, useProgress } from '../player/app.ts'
 import { PlayingBars } from '../player/ui/parts.tsx'
 import { PlayReleaseButton, ShuffleReleaseButton } from '../player/ui/ReleaseButtons.tsx'
 
@@ -104,6 +104,22 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
   useEffect(() => {
     if (queue && queue.length > 0) void mediaLinks(queue.map((track) => track.audioPath)).catch(() => undefined)
   }, [queue])
+  // How far this listener is with the release, which decides whether shuffle
+  // is locked. Asked each time the release is opened. (A preview shows the
+  // page without it: the admin is never locked.)
+  const out = view !== null && !preview
+  const progress = useProgress(out ? id : null)
+  const [asked, setAsked] = useState(false)
+  useEffect(() => {
+    if (!out) return
+    let cancelled = false
+    void locks.refresh(id).then(() => {
+      if (!cancelled) setAsked(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [out, id])
   // The song of this release that is on, if any.
   const onNow = usePlayer((state) => {
     const track = state.queue[state.index]
@@ -207,7 +223,7 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
               {view && (
                 <div className="mt-2 flex flex-wrap items-center justify-center gap-3 sm:justify-start">
                   <PlayReleaseButton releaseId={release.id} tracks={queue} />
-                  {view.tracks.length > 1 && <ShuffleReleaseButton tracks={queue} />}
+                  {view.tracks.length > 1 && <ShuffleReleaseButton tracks={queue} progress={progress} waiting={out && !asked && !progress} />}
                 </div>
               )}
               {asAdmin && (

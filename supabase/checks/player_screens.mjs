@@ -80,7 +80,9 @@ try {
   const bucket = api.storage.from('media')
 
   // --- A release that is out, for the throwaway friend only ---------------------------
-  const made = await api.from('releases').insert({ title, type: 'ep' }).select().single()
+  // This check is about the player's own buttons, so the release does not
+  // lock shuffle (the lock has its own check, shufflelock_screens.mjs).
+  const made = await api.from('releases').insert({ title, type: 'ep', shuffle_lock: false }).select().single()
   if (made.error) throw new Error(`Could not start a release: ${made.error.message}`)
   const id = made.data.id
   const cover = new Blob([readFileSync(coverFile)], { type: 'image/png' })

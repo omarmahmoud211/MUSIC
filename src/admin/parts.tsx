@@ -58,6 +58,19 @@ export function SaveNote({ state, onRetry }: { state: SaveState; onRetry: () => 
 }
 
 // The two links under a wizard step: back to the step before, on to the next.
+// One of a few choices, as a big tappable row.
+export function Choice({ name, value, checked, onPick, title, hint }: { name: string; value?: string; checked: boolean; onPick: () => void; title: string; hint: string }) {
+  return (
+    <label className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 ${checked ? 'border-emerald-400 bg-emerald-500/10' : 'border-neutral-700'}`}>
+      <input type="radio" name={name} value={value} checked={checked} onChange={onPick} className="mt-1 h-4 w-4 shrink-0 accent-emerald-400" />
+      <span className="flex flex-col">
+        <span className="font-medium">{title}</span>
+        <span className="text-sm text-neutral-400">{hint}</span>
+      </span>
+    </label>
+  )
+}
+
 export function StepLinks({ back, next }: { back?: { to: string; label: string }; next: { to: string; label: string } }) {
   return (
     <div className="flex items-center gap-3">

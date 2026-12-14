@@ -1097,6 +1097,216 @@ delete from public.listen_sessions where id::text like '00000000-0000-4000-f000-
 delete from public.song_totals where user_id = '00000000-0000-4000-a000-000000000001';
 
 -- ---------------------------------------------------------------------------
+-- 3k. Release completion and the shuffle lock (step 2.5)
+-- ---------------------------------------------------------------------------
+-- Two more releases, both out for everyone:
+--   b000-...31  an EP of three tracks (songs 31, 32, 33)
+--   b000-...32  an EP of two tracks (songs 34, 35) that wants them heard in order
+insert into public.releases (id, title, type, status, release_at, audience_mode, shuffle_lock_mode) values
+  ('00000000-0000-4000-b000-000000000031', 'Three tracks', 'ep', 'live', now() - interval '1 day', 'everyone', 'all_tracks'),
+  ('00000000-0000-4000-b000-000000000032', 'Two tracks in order', 'ep', 'live', now() - interval '1 day', 'everyone', 'in_order');
+insert into public.songs (id, title)
+select ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'Song ' || n from generate_series(31, 36) as n;
+insert into public.song_versions (id, song_id, label, audio_path, duration_ms)
+select ('00000000-0000-4000-d000-0000000000' || n)::uuid, ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'Current',
+  'songs/00000000-0000-4000-c000-0000000000' || n || '/00000000-0000-4000-d000-0000000000' || n || '/audio.mp3', 180000
+from generate_series(31, 36) as n;
+update public.songs set current_version_id = replace(id::text, '-c000-', '-d000-')::uuid where id::text like '00000000-0000-4000-c000-00000000003%';
+insert into public.release_tracks (release_id, song_id, position) values
+  ('00000000-0000-4000-b000-000000000031', '00000000-0000-4000-c000-000000000031', 1),
+  ('00000000-0000-4000-b000-000000000031', '00000000-0000-4000-c000-000000000032', 2),
+  ('00000000-0000-4000-b000-000000000031', '00000000-0000-4000-c000-000000000033', 3),
+  ('00000000-0000-4000-b000-000000000032', '00000000-0000-4000-c000-000000000034', 1),
+  ('00000000-0000-4000-b000-000000000032', '00000000-0000-4000-c000-000000000035', 2);
+
+-- A full listen of a song by a person, begun so many minutes ago, written the
+-- way report_listen leaves one.
+create function pg_temp.full_listen(p_session integer, p_person integer, p_song integer, p_release integer, p_minutes_ago integer)
+returns void
+language sql
+as $f$
+  insert into public.listen_sessions (id, user_id, song_id, version_id, release_id, started_at, heard_ms, buckets, exit_ms, end_reason, is_play, is_full)
+  values (
+    ('00000000-0000-4000-f000-' || lpad(p_session::text, 12, '0'))::uuid,
+    ('00000000-0000-4000-a000-' || lpad(p_person::text, 12, '0'))::uuid,
+    ('00000000-0000-4000-c000-' || lpad(p_song::text, 12, '0'))::uuid,
+    ('00000000-0000-4000-d000-' || lpad(p_song::text, 12, '0'))::uuid,
+    ('00000000-0000-4000-b000-' || lpad(p_release::text, 12, '0'))::uuid,
+    now() - p_minutes_ago * interval '1 minute', 180000, array_fill(1::smallint, array[100]), 180000, 'finished', true, true
+  );
+$f$;
+
+-- What release_progress says: tracks heard of tracks, lock on / locked, strict, completed, listener number.
+create function pg_temp.progress(p_release integer)
+returns text
+language sql
+as $f$
+  select format(
+    $q$select heard || ' of ' || tracks || ', lock ' || lock_on || '/' || shuffle_locked || ', strict ' || strict || ', done ' || (completed_at is not null) || ', number ' || coalesce(listener_number::text, 'none')
+       from public.release_progress(%L)$q$,
+    '00000000-0000-4000-b000-' || lpad(p_release::text, 12, '0')
+  );
+$f$;
+
+-- What the completions of a release say: person, number and whether in order, by number.
+create function pg_temp.completions(p_release integer)
+returns text
+language sql
+as $f$
+  select format(
+    $q$select coalesce(string_agg(right(user_id::text, 1) || ' is ' || listener_number || case when in_order then ' in order' else '' end, ', ' order by listener_number), 'none')
+       from public.release_completions where release_id = %L$q$,
+    '00000000-0000-4000-b000-' || lpad(p_release::text, 12, '0')
+  );
+$f$;
+
+-- The listens reported further up already completed two releases.
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('the full listens reported above completed the one-track release, in the order they came', '00000000-0000-4000-a000-000000000001'::uuid,
+   pg_temp.completions(1), '2 is 1 in order, 3 is 2 in order'),
+  ('and friend one''s single', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(2), '2 is 1 in order'),
+
+  -- Who may ask.
+  ('visitor cannot ask for progress', null::uuid, pg_temp.progress(31), 'ERROR 42501'),
+  ('an account without a profile cannot either', '00000000-0000-4000-a000-000000000004'::uuid, pg_temp.progress(31), 'ERROR 42501'),
+  ('friend two cannot ask about a release they are not in', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.progress(2), 'ERROR 42501'),
+  ('a friend cannot ask about a release that has not dropped', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(3), 'ERROR 42501'),
+  ('nor about a draft', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(4), 'ERROR 42501'),
+
+  -- The lock, before anything is heard.
+  ('an EP starts with shuffle locked', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(31), '0 of 3, lock true/true, strict false, done false, number none'),
+  ('a single never locks shuffle', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(2), '1 of 1, lock false/false, strict false, done true, number 1'),
+  ('only tracks that are out count: the hidden and the later one do not', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(1), '1 of 1, lock true/false, strict false, done true, number 1')
+) as t (n, u, s, e);
+
+-- Friend one hears tracks 1 and 3, then 2.
+select pg_temp.full_listen(31, 2, 31, 31, 50);
+select pg_temp.full_listen(32, 2, 33, 31, 40);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('two of three tracks heard: still locked', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(31), '2 of 3, lock true/true, strict false, done false, number none'),
+  ('and no completion yet', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(31), 'none')
+) as t (n, u, s, e);
+select pg_temp.full_listen(33, 2, 32, 31, 30);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('the last track heard: the completion is written, as listener 1, not in order', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(31), '2 is 1'),
+  ('and shuffle is open', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(31), '3 of 3, lock true/false, strict false, done true, number 1'),
+  ('friend two is still locked', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.progress(31), '0 of 3, lock true/true, strict false, done false, number none')
+) as t (n, u, s, e);
+
+-- Friend two hears them in order. The admin hears them too.
+select pg_temp.full_listen(34, 3, 31, 31, 29);
+select pg_temp.full_listen(35, 3, 32, 31, 28);
+select pg_temp.full_listen(36, 3, 33, 31, 27);
+select pg_temp.full_listen(37, 1, 31, 31, 26);
+select pg_temp.full_listen(38, 1, 32, 31, 25);
+select pg_temp.full_listen(39, 1, 33, 31, 24);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('the second friend to finish is listener 2, and in order', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(31), '2 is 1, 3 is 2 in order'),
+  ('the admin gets no completion: the numbers are the friends''', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.release_completions where user_id = '00000000-0000-4000-a000-000000000001'$$, '0'),
+  ('the admin''s own progress is counted all the same', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.progress(31), '3 of 3, lock true/false, strict false, done false, number none')
+) as t (n, u, s, e);
+
+-- Friend one hears track 3 once more, after track 2: now it was in order too.
+select pg_temp.full_listen(40, 2, 33, 31, 20);
+select pg_temp.check_as('a later pass in order is noted on the completion', '00000000-0000-4000-a000-000000000001', pg_temp.completions(31), '2 is 1 in order, 3 is 2 in order');
+
+-- A track is added afterwards.
+insert into public.release_tracks (release_id, song_id, position) values ('00000000-0000-4000-b000-000000000031', '00000000-0000-4000-c000-000000000036', 4);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('a track added later does not lock shuffle again for who had completed', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(31), '4 of 4, lock true/false, strict false, done true, number 1'),
+  ('nor take a completion away', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(31), '2 is 1 in order, 3 is 2 in order'),
+  ('someone without a completion has the new track still to hear (and the admin is never locked)', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.progress(31), '3 of 4, lock true/false, strict false, done false, number none')
+) as t (n, u, s, e);
+
+-- The strict way: track 2 first, then track 1.
+select pg_temp.check_as('a strict release says so', '00000000-0000-4000-a000-000000000002', pg_temp.progress(32), '0 of 2, lock true/true, strict true, done false, number none');
+select pg_temp.check_as('the admin is not locked, also before hearing anything', '00000000-0000-4000-a000-000000000001', pg_temp.progress(32), '0 of 2, lock true/false, strict true, done false, number none');
+select pg_temp.full_listen(41, 2, 35, 32, 19);
+select pg_temp.full_listen(42, 2, 34, 32, 18);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('both tracks heard the wrong way round: the release is completed', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(32), '2 is 1'),
+  ('but strict shuffle stays locked, with one track counted', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(32), '1 of 2, lock true/true, strict true, done true, number 1')
+) as t (n, u, s, e);
+select pg_temp.full_listen(43, 2, 35, 32, 17);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('track 2 heard again after track 1: strict shuffle opens', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(32), '2 of 2, lock true/false, strict true, done true, number 1'),
+  ('and the completion now says in order', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(32), '2 is 1 in order')
+) as t (n, u, s, e);
+
+-- Where the lock comes from: the release, or the Rules screen when the release does not say.
+update public.releases set shuffle_lock = false where id = '00000000-0000-4000-b000-000000000032';
+select pg_temp.check_as('a release can switch the lock off', '00000000-0000-4000-a000-000000000003', pg_temp.progress(32), '0 of 2, lock false/false, strict true, done false, number none');
+update public.releases set shuffle_lock = null where id = '00000000-0000-4000-b000-000000000032';
+update public.settings set default_shuffle_lock = false;
+select pg_temp.check_as('a release that does not say follows the Rules screen: off', '00000000-0000-4000-a000-000000000003', pg_temp.progress(32), '0 of 2, lock false/false, strict true, done false, number none');
+update public.releases set shuffle_lock = true where id = '00000000-0000-4000-b000-000000000032';
+select pg_temp.check_as('a release can switch the lock on against the Rules screen', '00000000-0000-4000-a000-000000000003', pg_temp.progress(32), '0 of 2, lock true/true, strict true, done false, number none');
+update public.settings set default_shuffle_lock = true;
+update public.releases set shuffle_lock = null where id = '00000000-0000-4000-b000-000000000032';
+
+-- Completing without a new listen: friend two has heard track 1, then track 2 is taken off.
+select pg_temp.full_listen(44, 3, 34, 32, 16);
+select pg_temp.check_as('one of two heard: not completed', '00000000-0000-4000-a000-000000000001', pg_temp.completions(32), '2 is 1 in order');
+delete from public.release_tracks where release_id = '00000000-0000-4000-b000-000000000032' and song_id = '00000000-0000-4000-c000-000000000035';
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('with the unheard track taken off, asking for progress completes the release', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.progress(32), '1 of 1, lock true/false, strict true, done true, number 2'),
+  ('as the next listener', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(32), '2 is 1 in order, 3 is 2 in order')
+) as t (n, u, s, e);
+
+-- No completion where a friend has no business: a release they are not in, one that has not dropped.
+select pg_temp.full_listen(45, 3, 2, 2, 15);
+select pg_temp.full_listen(46, 2, 3, 3, 14);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('a full listen of a song does not complete a release the friend is not in', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(2), '2 is 1 in order'),
+  ('nor one that has not dropped', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(3), 'none'),
+
+  -- Who reads completions, and that nobody writes them.
+  ('friends read each other''s completions of a release they are both in', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select count(*) from public.release_completions where release_id = '00000000-0000-4000-b000-000000000031'$$, '2'),
+  ('but not those of a release they are not in', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select count(*) from public.release_completions where release_id = '00000000-0000-4000-b000-000000000002'$$, '0'),
+  ('the admin reads them all', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.release_completions where release_id::text like '00000000-0000-4000-b000-%'$$, '7'),
+  ('an account without a profile reads none', '00000000-0000-4000-a000-000000000004'::uuid, $$select count(*) from public.release_completions$$, '0'),
+  ('visitor is refused the completions', null::uuid, $$select count(*) from public.release_completions$$, 'ERROR 42501'),
+  ('a friend cannot write a completion by hand', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$with x as (insert into public.release_completions (user_id, release_id, listener_number) values ('00000000-0000-4000-a000-000000000003', '00000000-0000-4000-b000-000000000002', 1) returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('nor make themselves listener 1', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$with x as (update public.release_completions set listener_number = 99 returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('nor delete one', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (delete from public.release_completions returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('the admin cannot write one by hand either', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.release_completions set in_order = false returning 1) select count(*) from x$$, 'ERROR 42501')
+) as t (n, u, s, e);
+
+-- A release that is taken back hides its completions from friends, and keeps them.
+update public.releases set status = 'draft' where id = '00000000-0000-4000-b000-000000000031';
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('the completions of a release that was taken back are hidden from friends', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.release_completions where release_id = '00000000-0000-4000-b000-000000000031'$$, '0'),
+  ('and kept', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.completions(31), '2 is 1 in order, 3 is 2 in order')
+) as t (n, u, s, e);
+
+-- The two extra releases and their songs go again. Their completions and listens go with them.
+delete from public.songs where id::text like '00000000-0000-4000-c000-00000000003%';
+delete from public.releases where id in ('00000000-0000-4000-b000-000000000031', '00000000-0000-4000-b000-000000000032');
+delete from public.listen_sessions where id in ('00000000-0000-4000-f000-000000000045', '00000000-0000-4000-f000-000000000046');
+delete from public.song_totals where user_id = '00000000-0000-4000-a000-000000000003' and song_id = '00000000-0000-4000-c000-000000000002';
+delete from public.song_totals where user_id = '00000000-0000-4000-a000-000000000002' and song_id = '00000000-0000-4000-c000-000000000003';
+delete from public.song_totals where user_id = '00000000-0000-4000-a000-000000000001';
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

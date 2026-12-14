@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import Cover from '../../components/Cover.tsx'
-import { ChevronDownIcon, CreditsIcon, LyricsIcon, NextIcon, PreviousIcon, QueueIcon, RepeatIcon, ShuffleIcon } from '../../components/icons.tsx'
+import { ChevronDownIcon, CreditsIcon, LockIcon, LyricsIcon, NextIcon, PreviousIcon, QueueIcon, RepeatIcon, ShuffleIcon } from '../../components/icons.tsx'
 import { useMediaLinks } from '../../components/useMediaLinks.ts'
 import type { Credit } from '../../lib/credits.ts'
 import { messageOf } from '../../lib/errors.ts'
 import { loadPlayingCredits } from '../../lib/library.ts'
+import { lockHint, lockLabel } from '../../lib/progressInfo.ts'
 import { creditLines, formatDuration } from '../../lib/songs.ts'
 import { themeVariables } from '../../lib/theme.ts'
-import { player, useCurrentTrack, usePlayer } from '../app.ts'
+import { player, useCurrentTrack, usePlayer, useProgress } from '../app.ts'
 import type { PlayerTrack } from '../player.ts'
 import type { Repeat } from '../queue.ts'
 import LyricsView from './LyricsView.tsx'
@@ -28,6 +29,17 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
   const status = usePlayer((state) => state.status)
   const message = usePlayer((state) => state.message)
   const shuffle = usePlayer((state) => state.shuffle)
+  // While the release keeps shuffle locked, its button is a padlock. A press
+  // rattles it and says, for a few seconds, what opens it.
+  const shuffleLocked = usePlayer((state) => state.shuffleLocked)
+  const progress = useProgress(track?.releaseId)
+  const [lockPresses, setLockPresses] = useState(0)
+  const [lockNote, setLockNote] = useState(false)
+  useEffect(() => {
+    if (!lockNote) return
+    const timer = setTimeout(() => setLockNote(false), 6000)
+    return () => clearTimeout(timer)
+  }, [lockNote, lockPresses])
   const repeat = usePlayer((state) => state.repeat)
   const covers = useMediaLinks([track?.coverPath])
   const [panel, setPanel] = useState<'queue' | 'credits' | null>(null)
@@ -123,9 +135,32 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
             <SeekBar />
 
             <div className="flex items-center justify-between">
-              <button type="button" onClick={() => player.toggleShuffle()} aria-label="Shuffle" aria-pressed={shuffle} className={`${toggle} ${shuffle ? 'glass text-accent' : 'text-muted'}`}>
-                <ShuffleIcon size={20} />
-              </button>
+              {shuffleLocked ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLockPresses((count) => count + 1)
+                    setLockNote(true)
+                  }}
+                  aria-label={progress ? `Shuffle is locked: ${lockLabel(progress)}` : 'Shuffle is locked'}
+                  data-shuffle="locked"
+                  className={`${toggle} text-muted`}
+                >
+                  {/* The shuffle arrows, dimmed, with a small padlock on their corner. */}
+                  <span className="react-lift relative flex">
+                    <span className="flex opacity-45">
+                      <ShuffleIcon size={20} />
+                    </span>
+                    <span className="absolute -right-2.5 -bottom-2 flex text-ink">
+                      <LockIcon size={13} rattle={lockPresses} />
+                    </span>
+                  </span>
+                </button>
+              ) : (
+                <button type="button" onClick={() => player.toggleShuffle()} aria-label="Shuffle" aria-pressed={shuffle} data-shuffle="open" className={`${toggle} ${shuffle ? 'glass text-accent' : 'text-muted'}`}>
+                  <ShuffleIcon size={20} />
+                </button>
+              )}
               <button type="button" onClick={() => player.previous()} aria-label="Previous song" className="react flex h-14 w-14 items-center justify-center rounded-full">
                 <PreviousIcon size={34} />
               </button>
@@ -145,6 +180,12 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
                 <RepeatIcon size={20} one={repeat === 'one'} />
               </button>
             </div>
+
+            {lockNote && shuffleLocked && (
+              <p role="status" data-lock-hint="" className="fade-in text-center text-sm text-muted">
+                {progress ? `${lockLabel(progress)}. ${lockHint(progress)}` : 'Shuffle opens once you have heard every track in full.'}
+              </p>
+            )}
 
             <div className="flex items-center justify-center gap-2 pt-1">
               <button type="button" onClick={() => setPanel('credits')} className="react glass flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-medium">

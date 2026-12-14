@@ -57,3 +57,24 @@ export async function loadGetters(release: Pick<Release, 'id' | 'audience_mode'>
   const picked = new Set(data.map((row) => row.user_id))
   return friends.filter((friend) => picked.has(friend.id))
 }
+
+// A friend's completion of a release: the moment they had heard every track
+// in full. The server writes these; nobody else can.
+export interface Completion {
+  userId: string
+  completedAt: string
+  // 1 for the first friend who finished, 2 for the second...
+  listenerNumber: number
+  inOrder: boolean
+}
+
+export async function loadCompletions(releaseId: string): Promise<Completion[]> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase
+    .from('release_completions')
+    .select('user_id, completed_at, listener_number, in_order')
+    .eq('release_id', releaseId)
+    .order('listener_number')
+  if (error) throw explain(error, 'load who finished the release')
+  return data.map((row) => ({ userId: row.user_id, completedAt: row.completed_at, listenerNumber: row.listener_number, inOrder: row.in_order }))
+}

@@ -2,8 +2,11 @@ import { useStore } from 'zustand'
 import type { LibraryRelease } from '../lib/library.ts'
 import { sendListen } from '../lib/listens.ts'
 import { forgetMediaLink, knownMediaLink, mediaLinks } from '../lib/media.ts'
+import { loadProgress } from '../lib/progress.ts'
+import type { ReleaseProgress } from '../lib/progressInfo.ts'
 import type { Track } from '../lib/trackRead.ts'
 import { createListens } from './listens.ts'
+import { createLocks } from './locks.ts'
 import { connectLockScreen } from './lockScreen.ts'
 import { createPlayer, type PlayerState, type PlayerTrack } from './player.ts'
 
@@ -24,18 +27,36 @@ function newId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
+// How far the listener is with each release, and with that whether its
+// shuffle is locked. The server decides; this keeps its answers.
+export const locks = createLocks(loadProgress)
+
 // Counts how much of each song is really heard, and tells the server.
 const listens = createListens({
   now: () => Date.now(),
   newId,
   volume: () => (sound.muted ? 0 : sound.volume),
   send: sendListen,
+  // A full listen may be the one that opens shuffle.
+  onFull: (track) => void locks.refresh(track.releaseId),
 })
 
 export const player = createPlayer({
   sound,
   links: { known: knownMediaLink, get: mediaLinks, forget: forgetMediaLink },
   listens,
+  shuffleLocked: (track) => locks.locked(track.releaseId),
+})
+
+// The player hears of every change to the locks, and the locks are asked
+// about a release the moment one of its songs is put on.
+locks.store.subscribe(() => player.checkShuffleLock())
+let playingRelease: string | null = null
+player.store.subscribe((state) => {
+  const releaseId = state.queue[state.index]?.releaseId ?? null
+  if (releaseId === playingRelease) return
+  playingRelease = releaseId
+  if (releaseId) locks.need(releaseId)
 })
 
 // In the background the app may be closed without another word, so what was
@@ -54,6 +75,11 @@ connectLockScreen(player, sound)
 // that piece changes.
 export function usePlayer<T>(pick: (state: PlayerState) => T): T {
   return useStore(player.store, pick)
+}
+
+// How far the listener is with a release, or null while that is not known.
+export function useProgress(releaseId: string | null | undefined): ReleaseProgress | null {
+  return useStore(locks.store, (all) => (releaseId ? (all[releaseId] ?? null) : null))
 }
 
 // The song that is loaded, or null.

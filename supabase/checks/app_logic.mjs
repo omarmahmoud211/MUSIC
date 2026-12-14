@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens, the rules, the stats and the drop-off map. No server is contacted
+// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens, the rules, the stats, the drop-off map and the shuffle lock. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -63,6 +63,8 @@ import { ruleExample, ruleProblem, RULES, SHUFFLE_LOCK, stepped, typedNumber } f
 import { barShare, finishRate, listenedFor, peopleOf, pilesBy, rateText, timeAgo, totalsOf } from '../../src/lib/statsInfo.ts'
 import { clockAt, dropoffSummary, filled, hundred, outline, partAt, sideNumbers, stopsOf, stretches, worstStop } from '../../src/lib/dropoff.ts'
 import { createListens, SEND_TRIES } from '../../src/player/listens.ts'
+import { createLocks } from '../../src/player/locks.ts'
+import { lockChoiceOf, lockHint, lockLabel, lockShare, locksShuffle, progressOf, shuffleLockOf } from '../../src/lib/progressInfo.ts'
 import { CANNOT_PLAY, createPlayer, NOT_AVAILABLE } from '../../src/player/player.ts'
 import { following, nextRepeat, playOrder, preceding, upNext } from '../../src/player/queue.ts'
 import { wavFile } from './lib/songs.mjs'
@@ -1219,6 +1221,107 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
     single.play()
     await tick()
     check('playing it again after its end is a new pass', show(moves()) === show(['finished', 'begin song-0']), show(calls))
+  }
+  // The shuffle lock (step 2.5): what the app keeps of the server's answers,
+  // and how the player obeys them.
+  {
+    const made = (heard, locked, more = {}) => ({ tracks: 3, heard, lockOn: true, locked, strict: false, completedAt: null, listenerNumber: null, ...more })
+    const answers = { release: made(1, true) }
+    const asked = []
+    let hold = null
+    const locks = createLocks(async (id) => {
+      asked.push(id)
+      if (hold) await hold
+      if (answers[id] === 'fail') throw new Error('offline')
+      return answers[id] ?? null
+    })
+    const sound = fakeSound()
+    const player = createPlayer({ sound, links: fakeLinks(), shuffleLocked: (track) => locks.locked(track.releaseId) })
+    locks.store.subscribe(() => player.checkShuffleLock())
+    const state = () => player.store.getState()
+
+    check('a release nothing is known of is not locked', locks.locked('release') === false && locks.known('release') === null && state().shuffleLocked === false)
+    player.playQueue(three, { index: 1, shuffle: true })
+    check('so shuffle works until the server has answered', state().shuffle && !state().shuffleLocked && state().order[0] === 1)
+    await locks.refresh('release')
+    check('the answer locks it: shuffle goes off and the songs are back in release order, with the same song playing', state().shuffleLocked && !state().shuffle && show(state().order) === '[0,1,2]' && state().index === 1, show(state()))
+    player.toggleShuffle()
+    check('the shuffle button does nothing while locked', !state().shuffle && show(state().order) === '[0,1,2]')
+    player.playQueue(three, { shuffle: true })
+    check('a shuffled start of a locked release plays it in order from the top', !state().shuffle && state().shuffleLocked && state().index === 0 && show(state().order) === '[0,1,2]')
+    const open = three.map((track) => ({ ...track, releaseId: 'open' }))
+    player.playQueue(open, { index: 2, shuffle: true })
+    check('another release is not held back by it', state().shuffle && !state().shuffleLocked && state().order[0] === 2)
+    player.playQueue(three, { index: 1 })
+    check('back on the locked release shuffle is off again', !state().shuffle && state().shuffleLocked && state().index === 1 && show(state().order) === '[0,1,2]')
+    player.playQueue([open[0], three[0]], { shuffle: true })
+    check('one song of a locked release in the queue is enough to lock it', !state().shuffle && state().shuffleLocked)
+    player.playQueue(three, { index: 1 })
+
+    answers.release = made(3, false, { completedAt: '2026-12-14T10:00:00Z', listenerNumber: 2 })
+    await locks.refresh('release')
+    check('when the last track is heard the lock opens; shuffle stays off until it is asked for', !state().shuffleLocked && !state().shuffle && locks.known('release').listenerNumber === 2)
+    player.toggleShuffle()
+    check('and then the shuffle button works', state().shuffle && state().order[0] === 1)
+
+    asked.length = 0
+    let letGo
+    hold = new Promise((resolve) => (letGo = resolve))
+    const first = locks.refresh('release')
+    const second = locks.refresh('release')
+    locks.need('release')
+    hold = null
+    letGo()
+    await first
+    await second
+    await tick()
+    check('questions asked at the same moment share one, and one more follows for what changed meanwhile', asked.length === 2, show(asked))
+
+    answers.release = 'fail'
+    await locks.refresh('release')
+    check('no answer leaves what was known', locks.known('release')?.heard === 3 && !locks.locked('release'))
+    answers.release = made(3, false)
+
+    asked.length = 0
+    locks.need('release')
+    locks.need('new')
+    locks.need('new')
+    await tick()
+    check('a release is asked about by itself only when nothing is known of it', show(asked) === show(['new']), show(asked))
+    check('a release the server has no answer for stays unknown', locks.known('new') === null)
+
+    answers.late = made(0, true)
+    hold = new Promise((resolve) => (letGo = resolve))
+    const late = locks.refresh('late')
+    locks.clear()
+    check('logging out forgets it all', locks.known('release') === null && Object.keys(locks.store.getState()).length === 0)
+    hold = null
+    letGo()
+    await late
+    check('and an answer that arrives afterwards is dropped', locks.known('late') === null)
+
+    answers.release = made(0, true)
+    await locks.refresh('release')
+    check('a lock closes on the player too', state().shuffleLocked && !state().shuffle)
+    player.stop()
+    check('stop clears the lock with everything else', !state().shuffleLocked && state().queue.length === 0)
+  }
+
+  // What the server says of a listener's progress, and the words made of it.
+  {
+    const row = { tracks: 7, heard: 4, lock_on: true, shuffle_locked: true, strict: false, completed_at: null, listener_number: null }
+    check('the answer is read from a list of one row or from the row itself', show(progressOf([row])) === show(progressOf(row)) && show(progressOf(row)) === show({ tracks: 7, heard: 4, lockOn: true, locked: true, strict: false, completedAt: null, listenerNumber: null }))
+    check('no row is no answer', progressOf([]) === null && progressOf(null) === null && progressOf(undefined) === null)
+    check('odd values are tidied', show(progressOf({ tracks: '3', heard: 9, lock_on: 'yes', shuffle_locked: 1, strict: null, completed_at: 5, listener_number: 0 })) === show({ tracks: 3, heard: 3, lockOn: false, locked: false, strict: false, completedAt: null, listenerNumber: null }))
+    check('a completion comes through', show(progressOf({ ...row, heard: 7, shuffle_locked: false, completed_at: '2026-12-14T10:00:00+00:00', listener_number: 2 })) === show({ tracks: 7, heard: 7, lockOn: true, locked: false, strict: false, completedAt: '2026-12-14T10:00:00+00:00', listenerNumber: 2 }))
+    check('the locked button says how far the listener is', lockLabel({ tracks: 7, heard: 4, strict: false }) === '4 of 7 heard' && lockLabel({ tracks: 7, heard: 0, strict: false }) === '0 of 7 heard')
+    check('and "in order" when the release wants that', lockLabel({ tracks: 7, heard: 2, strict: true }) === '2 of 7 heard in order')
+    check('the hint says what opens it and how much is left', lockHint({ tracks: 7, heard: 4, strict: false }) === 'Shuffle opens once you have heard every track in full: 3 tracks to go.' && lockHint({ tracks: 7, heard: 6, strict: false }).endsWith(': 1 track to go.'))
+    check('the strict hint names the order', lockHint({ tracks: 2, heard: 1, strict: true }) === 'Shuffle opens once you have heard every track in full, one after the other in order: 1 track to go.')
+    check('the line along the button fills with the tracks heard', lockShare({ tracks: 4, heard: 1 }) === 0.25 && lockShare({ tracks: 4, heard: 4 }) === 1 && lockShare({ tracks: 0, heard: 0 }) === 0 && lockShare({ tracks: 2, heard: 5 }) === 1)
+    check('a release follows the Rules screen, or says locked or not locked itself', show([null, true, false].map(lockChoiceOf)) === show(['rules', 'on', 'off']) && show(['rules', 'on', 'off'].map(shuffleLockOf)) === show([null, true, false]))
+    check('its own choice wins over the Rules screen', locksShuffle('ep', true, false) && !locksShuffle('album', false, true) && locksShuffle('album', null, true) && !locksShuffle('ep', null, false))
+    check('a single never locks shuffle', !locksShuffle('single', true, true) && !locksShuffle('single', null, true))
   }
 }
 

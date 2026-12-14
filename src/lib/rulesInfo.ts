@@ -83,9 +83,8 @@ export const RULES: readonly RuleInfo[] = [
 // The shuffle lock is the one rule that is a switch.
 export const SHUFFLE_LOCK = {
   title: 'Shuffle lock',
-  says: 'On an EP or an album, shuffle stays locked until a friend has heard every track in full once, so the first listen is in your order. This is where new releases start; each release can go its own way.',
+  says: 'On an EP or an album, shuffle stays locked until a friend has heard every track in full once, so the first listen is in your order. This is what a release follows unless it says otherwise: each one can go its own way on the Tracks step of its wizard.',
   start: true,
-  comesWith: 'the shuffle lock',
 } as const
 
 // The number someone typed, or null when it is not a whole number.

@@ -249,6 +249,46 @@ export type Database = {
           },
         ]
       }
+      release_completions: {
+        Row: {
+          completed_at: string
+          in_order: boolean
+          listener_number: number
+          release_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          completed_at?: string
+          in_order?: boolean
+          listener_number: number
+          release_id: string
+          user_id: string
+        }
+        Update: {
+          completed_at?: string
+          in_order?: boolean
+          listener_number?: number
+          release_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "release_completions_release_id_fkey"
+            columns: ["release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "release_completions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       release_tracks: {
         Row: {
           available_at: string | null
@@ -589,6 +629,18 @@ export type Database = {
       }
       net_check: { Args: Record<PropertyKey, never>; Returns: string }
       publish_release: { Args: { p_release_id: string }; Returns: string }
+      release_progress: {
+        Args: { p_release_id: string }
+        Returns: {
+          completed_at: string
+          heard: number
+          listener_number: number
+          lock_on: boolean
+          shuffle_locked: boolean
+          strict: boolean
+          tracks: number
+        }[]
+      }
       remove_track: {
         Args: { p_release_id: string; p_song_id: string }
         Returns: boolean

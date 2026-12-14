@@ -4,7 +4,7 @@ import { usernameToEmail } from '../lib/auth.ts'
 import { forgetLibrary } from '../lib/library.ts'
 import { forgetLyrics } from '../lib/lyricsStore.ts'
 import { forgetAllMediaLinks } from '../lib/media.ts'
-import { player } from '../player/app.ts'
+import { locks, player } from '../player/app.ts'
 import { supabase } from '../lib/supabase.ts'
 import { AuthContext, type AuthContextValue, type AuthState, type Profile } from './AuthContext.ts'
 
@@ -44,6 +44,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       forgetAllMediaLinks()
       forgetLyrics()
       player.stop()
+      locks.clear()
     }
   }, [userId])
 

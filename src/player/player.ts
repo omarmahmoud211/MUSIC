@@ -51,6 +51,9 @@ export interface PlayerState {
   message: string | null
   repeat: Repeat
   shuffle: boolean
+  // True while the release that is playing keeps shuffle locked (see
+  // locks.ts). Shuffle is then off and cannot be switched on.
+  shuffleLocked: boolean
   // Goes up each time the place in the song jumps (a seek, a restart), so a
   // time bar that stands still while paused knows to draw itself again.
   jumps: number
@@ -97,7 +100,8 @@ export interface PlayOptions {
   // The place in the list to start at. Left out: the first song, or with
   // shuffle any song.
   index?: number
-  // Left out: shuffle stays as it is.
+  // Left out: shuffle stays as it is. A queue whose release keeps shuffle
+  // locked plays in order whatever this says.
   shuffle?: boolean
 }
 
@@ -116,7 +120,11 @@ export interface Player {
   jumpTo(index: number): void
   seek(seconds: number): void
   cycleRepeat(): void
+  // Does nothing while shuffle is locked.
   toggleShuffle(): void
+  // Looks again whether shuffle is locked for what is playing. Called when
+  // what is known about the locks changed.
+  checkShuffleLock(): void
   // Stops and forgets everything (when the listener logs out).
   stop(): void
   // Where the current song is, in seconds. Read this as often as needed (it
@@ -133,10 +141,17 @@ const RETRIES = 2
 
 const EMPTY: Pick<PlayerState, 'queue' | 'index' | 'order' | 'status' | 'message'> = { queue: [], index: -1, order: [], status: 'idle', message: null }
 
-export function createPlayer(parts: { sound: Sound; links: Links; random?: () => number; listens?: ListenHooks }): Player {
+export function createPlayer(parts: {
+  sound: Sound
+  links: Links
+  random?: () => number
+  listens?: ListenHooks
+  // Whether the release of a song keeps shuffle locked right now.
+  shuffleLocked?: (track: PlayerTrack) => boolean
+}): Player {
   const { sound, links, listens } = parts
   const random = parts.random ?? Math.random
-  const store = createStore<PlayerState>(() => ({ ...EMPTY, repeat: 'off', shuffle: false, jumps: 0 }))
+  const store = createStore<PlayerState>(() => ({ ...EMPTY, repeat: 'off', shuffle: false, shuffleLocked: false, jumps: 0 }))
   const get = store.getState
   const set = store.setState
 
@@ -154,6 +169,8 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
   let heard = 0
 
   const current = (): PlayerTrack | null => get().queue[get().index] ?? null
+  // A queue with a song of a locked release in it cannot be shuffled.
+  const lockedFor = (tracks: readonly PlayerTrack[]): boolean => (parts.shuffleLocked ? tracks.some(parts.shuffleLocked) : false)
 
   const fail = (message: string) => {
     switching = false
@@ -338,9 +355,10 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
     store,
     playQueue(tracks, options = {}) {
       if (tracks.length === 0) return
-      const shuffle = options.shuffle ?? get().shuffle
+      const shuffleLocked = lockedFor(tracks)
+      const shuffle = !shuffleLocked && (options.shuffle ?? get().shuffle)
       const index = Math.min(Math.max(options.index ?? (shuffle ? Math.floor(random() * tracks.length) : 0), 0), tracks.length - 1)
-      set({ queue: tracks, shuffle, order: playOrder(tracks.length, shuffle, index, random) })
+      set({ queue: tracks, shuffle, shuffleLocked, order: playOrder(tracks.length, shuffle, index, random) })
       choose(index)
     },
     toggle() {
@@ -383,9 +401,20 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
       warmNext()
     },
     toggleShuffle() {
-      const { queue, index, shuffle } = get()
+      const { queue, index, shuffle, shuffleLocked } = get()
+      if (shuffleLocked) return
       set({ shuffle: !shuffle, order: playOrder(queue.length, !shuffle, index, random) })
       warmNext()
+    },
+    checkShuffleLock() {
+      const { queue, index, shuffle, shuffleLocked } = get()
+      const locked = lockedFor(queue)
+      if (locked === shuffleLocked && !(locked && shuffle)) return
+      if (locked && shuffle) {
+        // The songs go back into the release's order, from the one playing.
+        set({ shuffleLocked: true, shuffle: false, order: playOrder(queue.length, false, index, random) })
+        warmNext()
+      } else set({ shuffleLocked: locked })
     },
     stop() {
       listens?.stop()
@@ -397,7 +426,7 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
       sound.pause()
       sound.removeAttribute('src')
       sound.load()
-      set({ ...EMPTY })
+      set({ ...EMPTY, shuffleLocked: false })
     },
     position() {
       const track = current()
