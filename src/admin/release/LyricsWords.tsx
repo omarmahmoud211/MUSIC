@@ -1,12 +1,12 @@
 import { useId, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { ErrorNote } from '../../components/form.tsx'
-import { fromPlain, isLrc, mergeText, parseLrc, timingProgress, toLrc, toPlain, type LyricLine } from '../../lib/lyrics.ts'
+import { fromPlain, isLrc, keepExtras, mergeText, parseLrc, timingProgress, toLrc, toPlain, type LyricLine } from '../../lib/lyrics.ts'
 import { card, Confirm, dangerButton, quietButton } from '../parts.tsx'
 import type { LyricsEditor } from './useLyricsEditor.ts'
 
 // The words of a song: typed, pasted, or read from a file. An LRC file (words
 // with times) brings its times along. Lines that already have a time keep it
-// while the words around them are edited.
+// while the words around them are edited, and so do their moments and notes.
 
 // Lyrics are small. Anything bigger was picked by mistake.
 const FILE_BYTES_MAX = 1024 * 1024
@@ -25,8 +25,9 @@ export default function LyricsWords({ editor, title }: { editor: LyricsEditor; t
   const [fileError, setFileError] = useState<string | null>(null)
   const { timed } = timingProgress(lines)
 
+  // New lines take over the moments and notes of the lines with the same words.
   const replace = (next: LyricLine[]) => {
-    update(() => next)
+    update((now) => keepExtras(now, next))
     setText(toPlain(next))
     setAsking(null)
   }

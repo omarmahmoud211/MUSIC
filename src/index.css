@@ -590,3 +590,103 @@ svg.lock-rattle {
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Lyric moments: what a line can do to the screen as it starts
+   --------------------------------------------------------------------------- */
+
+/* Hit: the line lands large over the whole screen, holds, then settles back. */
+@keyframes moment-veil {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes moment-hit {
+  0% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+/* The screen behind it steps back: darker, and out of focus. */
+.moment-hit {
+  background: color-mix(in oklab, var(--page-deep) 84%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  animation: moment-veil linear both;
+}
+.moment-hit-line {
+  animation: moment-hit cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  text-shadow: 0 0.06em 0.5em rgb(0 0 0 / 0.45);
+}
+
+/* Glow: a soft bloom on the line while it is sung. */
+@keyframes moment-glow {
+  0% {
+    text-shadow: 0 0 0 transparent;
+  }
+  35% {
+    text-shadow:
+      0 0 0.3em color-mix(in oklab, var(--accent) 80%, white),
+      0 0 1.3em var(--accent);
+  }
+  100% {
+    text-shadow:
+      0 0 0.25em color-mix(in oklab, var(--accent) 75%, transparent),
+      0 0 0.9em color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+}
+.moment-glow {
+  animation: moment-glow 1100ms ease-out both;
+}
+
+/* Flash: one pulse of the accent color. */
+@keyframes moment-flash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.36;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.moment-flash {
+  animation: moment-flash 480ms ease-out both;
+}
+
+/* With less motion the Hit fades in and out where it stands, and the Glow is
+   simply there. (Shake and Flash are not played at all.) */
+@media (prefers-reduced-motion: reduce) {
+  .moment-hit-line {
+    animation-name: moment-veil;
+    animation-timing-function: linear;
+  }
+  .moment-glow {
+    animation: none;
+    text-shadow:
+      0 0 0.25em color-mix(in oklab, var(--accent) 75%, transparent),
+      0 0 0.9em color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+}

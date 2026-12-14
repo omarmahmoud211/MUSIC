@@ -38,6 +38,22 @@ import {
   toLrc,
   toPlain,
 } from '../../src/lib/lyrics.ts'
+import {
+  effectLabel,
+  extrasCount,
+  HIT_LONGEST_MS,
+  HIT_SHORTEST_MS,
+  hitTime,
+  isEffect,
+  keepExtras,
+  LINE_NOTE_MAX,
+  LYRIC_EFFECTS,
+  MOMENT_WINDOW_SECONDS,
+  momentDue,
+  setEffect,
+  setNote,
+  toSaved,
+} from '../../src/lib/lyrics.ts'
 import { inspectMp3 } from '../../src/lib/mp3.ts'
 import { cairoFields, cairoInstant, countdown, plannedAt, releaseState, SCHEDULE_AHEAD_MS, TEASER_MAX } from '../../src/lib/schedule.ts'
 import { extractPalette, PALETTE_SIZE } from '../../src/lib/palette.ts'
@@ -1951,6 +1967,72 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
 
   check('the credits climb at a steady pace', rollSeconds(800, 2000) === 2800 / ROLL_SPEED && rollSeconds(800, 4000) > rollSeconds(800, 2000))
   check('a short roll still takes its time', rollSeconds(400, 10) === ROLL_SHORTEST_SECONDS && rollSeconds(-5, Number.NaN) >= ROLL_SHORTEST_SECONDS)
+}
+
+// ---------------------------------------------------------------------------
+// Lyric moments and line notes (step 3.4): what a line can carry besides its
+// words and its time, and when a moment plays.
+{
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const song = [
+    { t: 1, text: 'First line' },
+    { t: 4, text: 'Second line', effect: 'hit' },
+    { t: null, text: '' },
+    { t: 8, text: 'Third line', note: 'Written on a train.' },
+    { t: 12, text: 'Fourth line', effect: 'flash', note: 'The loud one.' },
+  ]
+
+  check('there are four moments: Hit, Glow, Shake, Flash', LYRIC_EFFECTS.map((effect) => effect.value).join() === 'hit,glow,shake,flash' && effectLabel('hit') === 'Hit' && effectLabel('flash') === 'Flash')
+  check('nothing else counts as one', isEffect('glow') && !isEffect('spin') && !isEffect('') && !isEffect(null) && !isEffect(3))
+
+  check('saved lines come back with their moment and their note', same(parseLyrics(song), song))
+  check('a moment the app does not know is left out, the line stays', same(parseLyrics([{ t: 1, text: 'One', effect: 'spin' }]), [{ t: 1, text: 'One' }]))
+  check('a note is trimmed, and one of spaces only is no note', same(parseLyrics([{ t: 1, text: 'One', note: '  Hello  ' }, { t: 2, text: 'Two', note: '   ' }, { t: 3, text: 'Three', note: 7 }]), [{ t: 1, text: 'One', note: 'Hello' }, { t: 2, text: 'Two' }, { t: 3, text: 'Three' }]))
+  check('a note is cut at 400 letters', parseLyrics([{ t: 1, text: 'One', note: 'x'.repeat(500) }])[0].note.length === LINE_NOTE_MAX && LINE_NOTE_MAX === 400)
+  check('a gap carries neither', same(parseLyrics([{ t: 1, text: '', effect: 'hit', note: 'No' }]), [{ t: 1, text: '' }]))
+
+  const withGlow = setEffect(song, 0, 'glow')
+  check('a line is given a moment, and the list it came from is left as it was', withGlow[0].effect === 'glow' && song[0].effect === undefined && withGlow[1] === song[1])
+  check('one moment a line: a new one takes the place of the old', setEffect(song, 1, 'shake')[1].effect === 'shake')
+  check('taking a moment away leaves no trace, and keeps the note', same(setEffect(song, 4, null)[4], { t: 12, text: 'Fourth line', note: 'The loud one.' }) && same(setEffect(song, 1, null)[1], { t: 4, text: 'Second line' }))
+  check('the same moment again, a gap, or a line that is not there change nothing', setEffect(song, 1, 'hit') === song && setEffect(song, 2, 'hit') === song && setEffect(song, 99, 'hit') === song && setEffect(song, 0, null) === song)
+
+  check('a line is given a note', setNote(song, 0, 'Hello')[0].note === 'Hello' && song[0].note === undefined)
+  check('while typing, a space at the end stays', setNote(song, 0, 'Hello ')[0].note === 'Hello ')
+  check('an emptied note is gone, and the moment stays', same(setNote(song, 4, '')[4], { t: 12, text: 'Fourth line', effect: 'flash' }) && same(setNote(song, 3, '   ')[3], { t: 8, text: 'Third line' }))
+  check('a note is cut at 400 letters as it is typed', setNote(song, 0, 'x'.repeat(450))[0].note.length === 400)
+  check('the same note again, a gap, or a line that is not there change nothing', setNote(song, 3, 'Written on a train.') === song && setNote(song, 2, 'x') === song && setNote(song, 99, 'x') === song)
+  check('what is saved has trimmed notes and nothing empty', same(toSaved(setNote(setNote(song, 0, ' Hi '), 1, '  ')), [{ t: 1, text: 'First line', note: 'Hi' }, ...song.slice(1)]))
+  check('moments and notes are counted', same(extrasCount(song), { moments: 2, notes: 2 }) && same(extrasCount([]), { moments: 0, notes: 0 }))
+
+  // The time tools leave them alone.
+  check('timing, nudging and moving lines keep moments and notes', same(nudge(song, 1, 0.1)[1], { t: 4.1, text: 'Second line', effect: 'hit' }) && shiftAll(song, 1)[4].note === 'The loud one.' && setTime(song, 3, 9)[3].note === 'Written on a train.' && clearFrom(song, 0)[1].effect === 'hit' && clearTime(song, 4)[4].effect === 'flash')
+
+  // Editing the words.
+  const corrected = mergeText(song, 'First line\nSecond line, fixed\n\nThird line\nFourth line')
+  check('a line whose words are corrected keeps its time, its moment and its note', same(corrected[1], { t: 4, text: 'Second line, fixed', effect: 'hit' }) && same(corrected[3], song[3]) && same(corrected[4], song[4]))
+  const added = mergeText(song, 'A new opening\nFirst line\nSecond line\n\nThird line\nFourth line')
+  check('a line that is added has none, and the others keep theirs', same(added[0], { t: null, text: 'A new opening' }) && same(added[2], song[1]) && same(added[5], song[4]))
+  const removed = mergeText(song, 'First line\n\nThird line\nFourth line')
+  check('a line that is taken out takes its moment with it', same(removed.map((line) => line.effect ?? '-'), ['-', '-', '-', 'flash']) && removed[2].note === 'Written on a train.')
+
+  // Reading the words again from a file.
+  const fromFile = parseLrc('[00:02.00]First line\n[00:05.00]Second line\n[00:09.00]Third line\n[00:13.00]A line that is new')
+  const kept = keepExtras(song, fromFile)
+  check('lines read from a file take over the moments and notes of the same words', same(kept, [{ t: 2, text: 'First line' }, { t: 5, text: 'Second line', effect: 'hit' }, { t: 9, text: 'Third line', note: 'Written on a train.' }, { t: 13, text: 'A line that is new' }]))
+  const chorus = [{ t: 1, text: 'La la', effect: 'glow' }, { t: 2, text: 'La la' }, { t: 3, text: 'La la', note: 'Third time' }]
+  check('lines sung more than once keep theirs in order', same(keepExtras(chorus, [{ t: 5, text: 'La la' }, { t: 6, text: 'La la' }]), [{ t: 5, text: 'La la', effect: 'glow' }, { t: 6, text: 'La la', note: 'Third time' }]))
+  check('with nothing to take over, the new lines are as they came', same(keepExtras([], fromFile), fromFile) && same(keepExtras(song, []), []))
+  check('an LRC file holds the times and the words only', toLrc(song) === '[00:01.00]First line\n[00:04.00]Second line\n[00:08.00]Third line\n[00:12.00]Fourth line')
+
+  // When a moment plays.
+  check('a moment plays as its line starts', momentDue(song, 1, 4) === 'hit' && momentDue(song, 1, 4.3) === 'hit' && momentDue(song, 4, 12.05) === 'flash')
+  check('but not when the words are opened in the middle of the line', momentDue(song, 1, 4 + MOMENT_WINDOW_SECONDS + 0.1) === null && momentDue(song, 1, 6) === null)
+  check('a line without one plays nothing, nor does no line at all', momentDue(song, 0, 1) === null && momentDue(song, -1, 0) === null && momentDue(song, 99, 0) === null)
+  check('a line without a time never plays its moment', momentDue([{ t: null, text: 'One', effect: 'hit' }], 0, 0) === null)
+
+  check('a Hit stays until a little before the next line', hitTime(song, 1) === 2200 && hitTime([{ t: 1, text: 'One', effect: 'hit' }, { t: 2.6, text: 'Two' }], 0) === 1450)
+  check('never shorter than a blink, never longer than a wait', hitTime([{ t: 1, text: 'One' }, { t: 1.2, text: 'Two' }], 0) === HIT_SHORTEST_MS && hitTime(song, 4) === HIT_LONGEST_MS && HIT_SHORTEST_MS === 900 && HIT_LONGEST_MS === 2200)
 }
 
 const failed = results.filter((passed) => !passed).length

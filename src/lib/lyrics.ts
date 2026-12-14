@@ -6,13 +6,39 @@
 // second the line starts, or null while it has no time yet. A line with no
 // words is a gap between verses: it needs no time. When it has one (LRC files
 // do that), the highlight goes away there until the next line starts.
+//
+// A line with words can carry two more things: `effect`, a moment that plays
+// on the screen as the line starts (see LYRIC_EFFECTS), and `note`, a few
+// words from the artist that a friend can open from the line.
 
 import { plural } from './words.ts'
+
+export type LyricEffect = 'hit' | 'glow' | 'shake' | 'flash'
 
 export interface LyricLine {
   t: number | null
   text: string
+  effect?: LyricEffect
+  note?: string
 }
+
+export const LYRIC_EFFECTS: readonly { value: LyricEffect; label: string; says: string }[] = [
+  { value: 'hit', label: 'Hit', says: 'The line lands large, over the whole screen, holds for a moment and settles back.' },
+  { value: 'glow', label: 'Glow', says: 'A soft bloom of light around the line while it is sung.' },
+  { value: 'shake', label: 'Shake', says: 'The screen shakes briefly as the line starts.' },
+  { value: 'flash', label: 'Flash', says: 'The screen pulses once in the accent color as the line starts.' },
+]
+
+export function isEffect(value: unknown): value is LyricEffect {
+  return LYRIC_EFFECTS.some((effect) => effect.value === value)
+}
+
+export function effectLabel(effect: LyricEffect): string {
+  return LYRIC_EFFECTS.find((entry) => entry.value === effect)?.label ?? effect
+}
+
+// A line note is a few words, not a page.
+export const LINE_NOTE_MAX = 400
 
 export const LYRIC_LINES_MAX = 600
 export const LYRIC_LINE_MAX = 300
@@ -51,11 +77,29 @@ export function parseLyrics(saved: unknown): LyricLine[] {
   const lines: LyricLine[] = []
   for (const item of saved as unknown[]) {
     if (typeof item !== 'object' || item === null) continue
-    const { t, text } = item as { t?: unknown; text?: unknown }
+    const { t, text, effect, note } = item as { t?: unknown; text?: unknown; effect?: unknown; note?: unknown }
     if (typeof text !== 'string') continue
-    lines.push({ t: typeof t === 'number' && Number.isFinite(t) && t >= 0 ? tidy(t) : null, text: text.slice(0, LYRIC_LINE_MAX) })
+    const line: LyricLine = { t: typeof t === 'number' && Number.isFinite(t) && t >= 0 ? tidy(t) : null, text: text.slice(0, LYRIC_LINE_MAX) }
+    // Only a line with words carries a moment or a note.
+    if (line.text !== '') {
+      if (isEffect(effect)) line.effect = effect
+      const words = typeof note === 'string' ? note.trim().slice(0, LINE_NOTE_MAX) : ''
+      if (words !== '') line.note = words
+    }
+    lines.push(line)
   }
   return lines.slice(0, LYRIC_LINES_MAX)
+}
+
+// The lines as they are saved: the time and the words, and for a line that
+// has them its moment and its note (trimmed).
+export type SavedLine = { t: number | null; text: string; effect?: LyricEffect; note?: string }
+
+export function toSaved(lines: readonly LyricLine[]): SavedLine[] {
+  return lines.map((line) => {
+    const note = line.text === '' ? '' : (line.note ?? '').trim().slice(0, LINE_NOTE_MAX)
+    return { t: line.t, text: line.text, ...(line.effect && line.text !== '' ? { effect: line.effect } : {}), ...(note !== '' ? { note } : {}) }
+  })
 }
 
 // The lines that have words.
@@ -147,10 +191,85 @@ export function clearFrom(lines: readonly LyricLine[], from: number): LyricLine[
   return lines.map((line, index) => (index >= from ? { ...line, t: null } : line))
 }
 
+// --- Moments and notes -------------------------------------------------------
+
+// A line without what it carries besides its words and its time.
+const bare = (line: LyricLine): LyricLine => ({ t: line.t, text: line.text })
+
+// What a line carries over when its words are corrected or read again.
+const extrasOf = (line: LyricLine): Pick<LyricLine, 'effect' | 'note'> => ({
+  ...(line.effect ? { effect: line.effect } : {}),
+  ...(line.note ? { note: line.note } : {}),
+})
+
+// Gives a line its moment, or (with null) takes it away.
+export function setEffect(lines: readonly LyricLine[], at: number, effect: LyricEffect | null): LyricLine[] {
+  const line = lines[at]
+  if (!line || line.text === '' || (line.effect ?? null) === effect) return lines as LyricLine[]
+  return lines.map((one, index) => (index !== at ? one : effect ? { ...one, effect } : { ...bare(one), ...(one.note ? { note: one.note } : {}) }))
+}
+
+// Gives a line its note. Empty takes it away. The words are kept as typed
+// (spaces at the ends too, or typing a space would never work); reading them
+// back from the server trims them.
+export function setNote(lines: readonly LyricLine[], at: number, note: string): LyricLine[] {
+  const line = lines[at]
+  const words = note.slice(0, LINE_NOTE_MAX)
+  if (!line || line.text === '' || (line.note ?? '') === words) return lines as LyricLine[]
+  return lines.map((one, index) => (index !== at ? one : words.trim() === '' ? { ...bare(one), ...(one.effect ? { effect: one.effect } : {}) } : { ...one, note: words }))
+}
+
+// How many lines carry a moment, and how many a note.
+export function extrasCount(lines: readonly LyricLine[]): { moments: number; notes: number } {
+  return { moments: lines.filter((line) => line.effect).length, notes: lines.filter((line) => line.note?.trim()).length }
+}
+
+// New lines (read from an LRC file, say) take over the moments and notes of
+// the lines before them that have the same words: the first such line goes
+// to the first, the second to the second.
+export function keepExtras(before: readonly LyricLine[], after: readonly LyricLine[]): LyricLine[] {
+  const waiting = new Map<string, LyricLine[]>()
+  for (const line of before) {
+    if (line.text === '' || (!line.effect && !line.note)) continue
+    waiting.set(line.text, [...(waiting.get(line.text) ?? []), line])
+  }
+  return after.map((line) => {
+    const from = line.text === '' ? undefined : waiting.get(line.text)?.shift()
+    return from ? { ...bare(line), ...extrasOf(from) } : line
+  })
+}
+
+// A moment plays when its line has only just started: within this long of
+// its time. Opening the words in the middle of a line plays nothing.
+export const MOMENT_WINDOW_SECONDS = 0.6
+
+// The moment to play as line `at` becomes the line being sung, at `seconds`
+// into the song, or null.
+export function momentDue(lines: readonly LyricLine[], at: number, seconds: number): LyricEffect | null {
+  const line = lines[at]
+  if (!line || !line.effect || line.t === null) return null
+  const late = seconds - line.t
+  return late >= 0 && late <= MOMENT_WINDOW_SECONDS ? line.effect : null
+}
+
+// How long a Hit stays on the screen, in milliseconds: until a little before
+// the next line starts, but neither a blink nor a wait.
+export const HIT_SHORTEST_MS = 900
+export const HIT_LONGEST_MS = 2200
+
+export function hitTime(lines: readonly LyricLine[], at: number): number {
+  const start = lines[at]?.t ?? null
+  if (start === null) return HIT_LONGEST_MS
+  let next: number | null = null
+  for (const line of lines) if (line.t !== null && line.t > start && (next === null || line.t < next)) next = line.t
+  if (next === null) return HIT_LONGEST_MS
+  return Math.round(Math.min(Math.max((next - start) * 1000 - 150, HIT_SHORTEST_MS), HIT_LONGEST_MS))
+}
+
 // The lines after the words were edited. A line that is still there keeps its
-// time. So does a line whose words were only corrected: where as many lines
-// went as came between two lines that stayed, the times stay in place. Lines
-// that are new have none.
+// time, its moment and its note. So does a line whose words were only
+// corrected: where as many lines went as came between two lines that stayed,
+// they stay in place. Lines that are new have none.
 export function mergeText(before: readonly LyricLine[], text: string): LyricLine[] {
   const after = tidyTexts(text.split(/\r\n|\r|\n/))
   // The longest run of lines both have, in order (the classic way to compare two texts).
@@ -168,7 +287,7 @@ export function mergeText(before: readonly LyricLine[], text: string): LyricLine
   let came: string[] = []
   const settle = () => {
     const corrected = gone.length === came.length
-    came.forEach((words, place) => merged.push({ t: corrected && words !== '' ? gone[place].t : null, text: words }))
+    came.forEach((words, place) => merged.push(corrected && words !== '' ? { t: gone[place].t, text: words, ...extrasOf(gone[place]) } : { t: null, text: words }))
     gone = []
     came = []
   }
@@ -177,7 +296,7 @@ export function mergeText(before: readonly LyricLine[], text: string): LyricLine
   while (i < rows || j < cols) {
     if (i < rows && j < cols && before[i].text === after[j]) {
       settle()
-      merged.push({ t: before[i].t, text: after[j] })
+      merged.push({ t: before[i].t, text: after[j], ...(after[j] === '' ? {} : extrasOf(before[i])) })
       i += 1
       j += 1
     } else if (j >= cols || (i < rows && table[i + 1][j] >= table[i][j + 1])) {

@@ -1,5 +1,5 @@
 import { explain, NO_SERVER } from './errors.ts'
-import { fromPlain, parseLyrics, toPlain, type LyricLine } from './lyrics.ts'
+import { fromPlain, parseLyrics, toPlain, toSaved, type LyricLine } from './lyrics.ts'
 import { supabase } from './supabase.ts'
 
 // Reading and saving the lyrics of one mix of a song. The database decides
@@ -23,7 +23,7 @@ export async function saveLyrics(versionId: string, lines: readonly LyricLine[])
   const empty = lines.length === 0
   const { data, error } = await supabase
     .from('song_versions')
-    .update({ lyrics: empty ? null : lines.map((line) => ({ t: line.t, text: line.text })), lyrics_plain: empty ? null : toPlain(lines) })
+    .update({ lyrics: empty ? null : toSaved(lines), lyrics_plain: empty ? null : toPlain(lines) })
     .eq('id', versionId)
     .select('id')
   if (error) throw explain(error, 'save the lyrics')

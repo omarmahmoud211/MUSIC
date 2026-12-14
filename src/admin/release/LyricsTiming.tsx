@@ -1,6 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { ErrorNote } from '../../components/form.tsx'
-import { clearFrom, clearTime, lastTimed, lineAt, nextToTime, nudge, NUDGE_SECONDS, outOfOrder, setTime, shiftAll, stamp } from '../../lib/lyrics.ts'
+import {
+  clearFrom,
+  clearTime,
+  effectLabel,
+  lastTimed,
+  LINE_NOTE_MAX,
+  lineAt,
+  LYRIC_EFFECTS,
+  nextToTime,
+  nudge,
+  NUDGE_SECONDS,
+  outOfOrder,
+  setEffect,
+  setNote,
+  setTime,
+  shiftAll,
+  stamp,
+  type LyricEffect,
+  type LyricLine,
+} from '../../lib/lyrics.ts'
 import { player, useCurrentTrack, usePlayer } from '../../player/app.ts'
 import type { PlayerTrack } from '../../player/player.ts'
 import SeekBar from '../../player/ui/SeekBar.tsx'
@@ -12,6 +31,9 @@ import type { LyricsEditor } from './useLyricsEditor.ts'
 // start of each line gives that line its time. A tap can be taken back, one
 // line can be moved a tenth of a second, all lines can be moved together, and
 // the timing can be done again from any line on.
+//
+// A line that is opened here can also be given a moment (an effect that plays
+// on the friend's screen as the line starts) and a note friends can open.
 //
 // The song plays through the app's one player, so the sound, the time bar and
 // the lock screen behave exactly as they do for a friend.
@@ -221,6 +243,8 @@ export default function LyricsTiming({ editor, track }: { editor: LyricsEditor; 
                 <span dir="auto" className={`min-w-0 flex-1 text-start ${line.t === null && index !== next ? 'text-neutral-400' : ''}`}>
                   {line.text}
                 </span>
+                {line.effect && <Chip tone="grey">{effectLabel(line.effect)}</Chip>}
+                {line.note?.trim() && <Chip tone="grey">Note</Chip>}
                 {index === next && <Chip tone="green">Next</Chip>}
                 {wrong.includes(index) && <Chip tone="amber">Before the line above</Chip>}
               </button>
@@ -247,6 +271,7 @@ export default function LyricsTiming({ editor, track }: { editor: LyricsEditor; 
                       Time again from here
                     </button>
                   )}
+                  <LineExtras line={line} onEffect={(effect) => update((now) => setEffect(now, index, effect))} onNote={(words) => update((now) => setNote(now, index, words))} onDone={() => void editor.flush()} />
                 </div>
               )}
             </li>
@@ -292,6 +317,49 @@ export default function LyricsTiming({ editor, track }: { editor: LyricsEditor; 
           </button>
         </form>
       </section>
+    </div>
+  )
+}
+
+// What an opened line can carry besides its time: one moment, and a note.
+function LineExtras({ line, onEffect, onNote, onDone }: { line: LyricLine; onEffect: (effect: LyricEffect | null) => void; onNote: (words: string) => void; onDone: () => void }) {
+  const picked = LYRIC_EFFECTS.find((effect) => effect.value === line.effect)
+  const pill = (on: boolean) => `rounded-full px-3 py-1.5 text-sm font-medium ${on ? 'bg-emerald-400 text-black' : 'bg-neutral-800 text-neutral-100'}`
+
+  return (
+    <div data-line-extras="" className="mt-1 flex w-full flex-col gap-3 border-t border-neutral-800 pt-3">
+      <div className="flex flex-col gap-2">
+        <div role="group" aria-label="Moment" className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium text-neutral-200">Moment</span>
+          <button type="button" aria-pressed={!picked} onClick={() => onEffect(null)} className={pill(!picked)}>
+            None
+          </button>
+          {LYRIC_EFFECTS.map((effect) => (
+            <button key={effect.value} type="button" aria-pressed={line.effect === effect.value} onClick={() => onEffect(effect.value)} className={pill(line.effect === effect.value)}>
+              {effect.label}
+            </button>
+          ))}
+        </div>
+        <p data-moment-says="" className="text-sm text-neutral-400">
+          {picked ? picked.says : 'A moment is an effect on the friend’s screen as this line starts.'}
+          {picked && line.t === null ? ' It plays once the line has a time.' : ''}
+        </p>
+      </div>
+      <label className="flex flex-col gap-1.5 text-sm font-medium text-neutral-200">
+        Note
+        <textarea
+          name="line-note"
+          dir="auto"
+          rows={2}
+          maxLength={LINE_NOTE_MAX}
+          value={line.note ?? ''}
+          onChange={(event) => onNote(event.target.value)}
+          onBlur={onDone}
+          placeholder="Optional. A few words about this line."
+          className="w-full rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-base font-normal text-neutral-50 placeholder:text-neutral-500 focus:border-emerald-400 focus:outline-none"
+        />
+        <span className="font-normal text-neutral-400">Friends see a small dot on this line and open the note with a tap.</span>
+      </label>
     </div>
   )
 }
