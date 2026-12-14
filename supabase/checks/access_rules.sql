@@ -1973,6 +1973,85 @@ select set_config('storage.allow_delete_query', 'true', true);
 delete from storage.objects where bucket_id = 'media' and (name like 'songs/00000000-0000-4000-c000-00000000007%' or name like 'extras/00000000-0000-4000-e000-000000000071%');
 
 -- ---------------------------------------------------------------------------
+-- 3p. Ticket stubs and the shelf (step 4.3)
+-- ---------------------------------------------------------------------------
+-- Two more singles that are out:
+--   b000-...81  for everyone (song 81)
+--   b000-...82  for friend one only (song 82)
+-- Friend one completes both, friend two the first.
+insert into public.releases (id, title, type, status, release_at, audience_mode) values
+  ('00000000-0000-4000-b000-000000000081', 'Stub for all', 'single', 'live', now() - interval '1 day', 'everyone'),
+  ('00000000-0000-4000-b000-000000000082', 'Stub for one', 'single', 'live', now() - interval '1 day', 'selected');
+insert into public.release_audience (release_id, user_id) values
+  ('00000000-0000-4000-b000-000000000082', '00000000-0000-4000-a000-000000000002');
+insert into public.songs (id, title)
+select ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'Song ' || n from generate_series(81, 82) as n;
+insert into public.song_versions (id, song_id, label, audio_path, duration_ms)
+select ('00000000-0000-4000-d000-0000000000' || n)::uuid, ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'First',
+  'songs/00000000-0000-4000-c000-0000000000' || n || '/00000000-0000-4000-d000-0000000000' || n || '/audio.mp3', 180000
+from generate_series(81, 82) as n;
+update public.songs set current_version_id = replace(id::text, '-c000-', '-d000-')::uuid where id::text like '00000000-0000-4000-c000-00000000008%';
+insert into public.release_tracks (release_id, song_id, position)
+select ('00000000-0000-4000-b000-0000000000' || n)::uuid, ('00000000-0000-4000-c000-0000000000' || n)::uuid, 1 from generate_series(81, 82) as n;
+
+-- The stubs of a person among these two releases: release, number, of how many.
+create function pg_temp.shelf(p_person integer)
+returns text
+language sql
+as $f$
+  select format(
+    $q$select coalesce(string_agg(right(release_id::text, 2) || ' #' || listener_number || ' of ' || listeners, ', ' order by release_id), 'none')
+       from public.stub_shelf(%L) where release_id::text like '00000000-0000-4000-b000-00000000008%%'$q$,
+    '00000000-0000-4000-a000-' || lpad(p_person::text, 12, '0')
+  );
+$f$;
+
+select pg_temp.check_as(c.n, c.uid, c.s, c.expected)
+from (values
+  ('nobody has a stub of a release they have not completed', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.shelf(2), 'none')
+) as c (n, uid, s, expected);
+
+select pg_temp.full_listen(101, 2, 81, 81, 50);
+select pg_temp.full_listen(102, 2, 82, 82, 40);
+select pg_temp.full_listen(103, 3, 81, 81, 30);
+
+select pg_temp.check_as(c.n, c.uid, c.s, c.expected)
+from (values
+  ('friend one has a stub for each release they completed, with their number and how many friends it is out for', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.shelf(2), '81 #1 of 2, 82 #1 of 1'),
+  ('friend two was the second listener of the first', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.shelf(3), '81 #2 of 2'),
+  ('friend one sees the shelf of friend two', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.shelf(3), '81 #2 of 2'),
+  ('friend two sees of friend one''s shelf only the release that is out for them too', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.shelf(2), '81 #1 of 2'),
+  ('the admin sees a whole shelf', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.shelf(2), '81 #1 of 2, 82 #1 of 1'),
+  ('the admin has no stubs: the numbers are the friends''', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.shelf(1), 'none'),
+  ('a person who does not exist has an empty shelf', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.shelf(99), 'none'),
+  ('an account without a profile is refused a shelf', '00000000-0000-4000-a000-000000000004'::uuid, pg_temp.shelf(2), 'ERROR 42501'),
+  ('a visitor is refused a shelf', null::uuid, pg_temp.shelf(2), 'ERROR 42501')
+) as c (n, uid, s, expected);
+
+-- The first single is taken back from friend two: it is out for friend one only.
+update public.releases set audience_mode = 'selected' where id = '00000000-0000-4000-b000-000000000081';
+insert into public.release_audience (release_id, user_id) values
+  ('00000000-0000-4000-b000-000000000081', '00000000-0000-4000-a000-000000000002');
+
+select pg_temp.check_as(c.n, c.uid, c.s, c.expected)
+from (values
+  ('a release that is no longer out for a friend leaves their own shelf', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.shelf(3), 'none'),
+  ('and they see nothing of it on a friend''s shelf', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.shelf(2), 'none'),
+  ('the count never drops under the numbers already handed out', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.shelf(2), '81 #1 of 2, 82 #1 of 1'),
+  ('the admin still sees the stub of the friend it was taken from', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.shelf(3), '81 #2 of 2')
+) as c (n, uid, s, expected);
+
+-- A release that goes back to being a draft takes its stubs off the shelves of friends.
+update public.releases set status = 'draft' where id = '00000000-0000-4000-b000-000000000082';
+
+select pg_temp.check_as(c.n, c.uid, c.s, c.expected)
+from (values
+  ('a release that is taken back leaves the shelf', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.shelf(2), '81 #1 of 2'),
+  ('the admin still has it on the friend''s shelf', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.shelf(2), '81 #1 of 2, 82 #1 of 1')
+) as c (n, uid, s, expected);
+
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

@@ -1,4 +1,5 @@
-import { useEffect, useRef, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router'
 import { LockIcon } from '../components/icons.tsx'
 import { extraName, revealKind, revealTitle } from '../lib/extraView.ts'
@@ -14,6 +15,8 @@ export default function UnlockReveal({ reveal, onClose }: { reveal: Reveal; onCl
   const root = useRef<HTMLDivElement>(null)
   useOverlay(root)
   const navigate = useNavigate()
+  // In full screen (immersive mode) only what is inside that screen shows.
+  const [home] = useState(() => document.fullscreenElement ?? document.body)
   const location = useLocation()
   const release = knownRelease(reveal.releaseId)
   const only = reveal.extras.length === 1 ? reveal.extras[0] : null
@@ -37,7 +40,7 @@ export default function UnlockReveal({ reveal, onClose }: { reveal: Reveal; onCl
     if (location.pathname !== target || playerOpen) navigate(target)
   }
 
-  return (
+  return createPortal(
     <div
       ref={root}
       role="dialog"
@@ -93,6 +96,7 @@ export default function UnlockReveal({ reveal, onClose }: { reveal: Reveal; onCl
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    home,
   )
 }

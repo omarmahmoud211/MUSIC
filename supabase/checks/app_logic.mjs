@@ -110,6 +110,8 @@ import { createLocks } from '../../src/player/locks.ts'
 import { createUnlocks } from '../../src/extras/unlockStore.ts'
 import { behindCount, extraName, goalLine, goalsOf, groupExtras, lockedDetail, looksOf, namesLine, newlyOpen, opensInSheet, revealKind, revealTitle } from '../../src/lib/extraView.ts'
 import { readSeen, withSeen } from '../../src/lib/unlockSeen.ts'
+import { emptyShelf, shelfCount, stubLine, stubNumber, stubOutOf, stubPraise, stubRows, stubsOf } from '../../src/lib/stubInfo.ts'
+import { createStage } from '../../src/stage/stage.ts'
 import { formatSize, LOOP_MAX_BYTES, LOOP_MAX_SECONDS, LOOP_SLACK_SECONDS, loopFacts, loopFileProblem, loopLengthProblem, loopPath, looksLikeMp4 } from '../../src/lib/loopVideo.ts'
 import {
   cardTime,
@@ -2316,6 +2318,91 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
     check('another person on the same device gets their own reveal, noted when it is closed at the latest', same(seen.get('you'), ['a']) && state().reveal === null)
     unlocks.clear()
     check('logging out forgets the lists and the reveal', same(state(), { lists: {}, reveal: null }))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Ticket stubs and what plays after a listen (step 4.3): reading the server's
+// stubs, putting them on a shelf, their words, and the stage that plays the
+// end credits, the stub and the unlock reveal one at a time and in order.
+{
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const row = (more = {}) => ({ release_id: 'rel', completed_at: '2026-12-14T20:00:00+00:00', listener_number: 2, listeners: 6, ...more })
+
+  check('a stub from the server is read as it is', same(stubRows([row()]), [{ releaseId: 'rel', completedAt: '2026-12-14T20:00:00+00:00', listenerNumber: 2, listeners: 6 }]))
+  check('a stub never has fewer listeners than its own number', stubRows([row({ listeners: 1 })])[0].listeners === 2 && stubRows([row({ listeners: null })])[0].listeners === 2)
+  check('rows that make no sense are left out', stubRows([row({ release_id: '' }), row({ completed_at: 'soon' }), row({ listener_number: 0 }), row({ listener_number: 1.5 }), null, 'x']).length === 0 && stubRows(null).length === 0 && stubRows({}).length === 0)
+
+  const theme = { background: '#000000' }
+  const releases = [
+    { id: 'a', title: 'Alpha', type: 'ep', coverPath: 'releases/a/cover.jpg', theme },
+    { id: 'b', title: 'Beta', type: 'single', coverPath: null, theme },
+    { id: 'c', title: 'Aardvark', type: 'album', coverPath: null, theme },
+  ]
+  const shelf = stubsOf(
+    stubRows([row({ release_id: 'a', completed_at: '2026-12-01T10:00:00Z' }), row({ release_id: 'b', completed_at: '2026-12-10T10:00:00Z', listener_number: 1 }), row({ release_id: 'gone' }), row({ release_id: 'c', completed_at: '2026-12-01T10:00:00Z' })]),
+    releases,
+  )
+  check('a shelf has the newest stub first; stubs of the same moment go by title', same(shelf.map((stub) => stub.title), ['Beta', 'Aardvark', 'Alpha']))
+  check('a stub of a release the viewer does not have is left out', shelf.length === 3 && !shelf.some((stub) => stub.releaseId === 'gone'))
+  check('a stub carries what it shows of its release', shelf[2].coverPath === 'releases/a/cover.jpg' && shelf[2].type === 'ep' && shelf[2].theme === theme && shelf[2].listenerNumber === 2)
+  check('the number reads like the spec: #2 of 6', stubNumber(shelf[2]) === '#2' && stubOutOf(shelf[2]) === 'of 6' && stubLine(shelf[2]) === 'Listener #2 of 6')
+  check('the first to finish is told so', stubPraise({ listenerNumber: 1 }) === 'You were the first to hear all of it.' && stubPraise({ listenerNumber: 2 }) === 'You heard all of it.')
+  check('a shelf counts its stubs', shelfCount(0) === 'No stubs yet' && shelfCount(1) === '1 stub' && shelfCount(4) === '4 stubs')
+  check('an empty shelf speaks to whoever looks at it', emptyShelf({ mine: true, admin: false, name: 'Sara' }).startsWith('Hear every track') && emptyShelf({ mine: false, admin: false, name: 'Sara' }) === 'Sara has not finished a release yet.' && emptyShelf({ mine: true, admin: true, name: 'Omar' }).startsWith('Ticket stubs are for your friends') && emptyShelf({ mine: false, admin: true, name: 'Omar' }) === 'The artist does not collect stubs.')
+
+  // The stage.
+  {
+    const stage = createStage()
+    const state = () => stage.store.getState()
+    const on = () => state().current?.key ?? null
+    const line = () => state().waiting.map((item) => item.key).join(',')
+
+    check('an empty stage shows nothing', on() === null && line() === '')
+    stage.offer({ kind: 'unlock', key: 'u1' })
+    check('what is offered to a free stage starts at once', on() === 'u1' && line() === '')
+    stage.offer({ kind: 'unlock', key: 'u2' })
+    stage.offer({ kind: 'stub', key: 's1' })
+    stage.offer({ kind: 'credits', key: 'c1' })
+    check('what is on stays on; the rest waits', on() === 'u1' && line() === 'u2,s1,c1')
+    stage.offer({ kind: 'stub', key: 's1' })
+    stage.offer({ kind: 'unlock', key: 'u1' })
+    check('the same thing offered twice is in line once, and what was on never comes back', line() === 'u2,s1,c1')
+    stage.done()
+    check('the next is the one that belongs first: credits before a stub before an unlock', on() === 'c1' && line() === 'u2,s1')
+    stage.done()
+    check('then the stub', on() === 's1')
+    stage.done()
+    check('then the unlock', on() === 'u2' && line() === '')
+    stage.done()
+    stage.done()
+    check('closing with nothing on does nothing', on() === null)
+
+    const letGo = stage.hold()
+    stage.offer({ kind: 'unlock', key: 'u3' })
+    check('while something is still being found out, nothing starts', on() === null && line() === 'u3')
+    const second = stage.hold()
+    letGo()
+    letGo()
+    check('one hold let go, twice even, does not free the stage while another is on', on() === null)
+    stage.offer({ kind: 'stub', key: 's2' })
+    second()
+    check('when the last hold is let go, the one that belongs first starts: the stub, though the unlock came first', on() === 's2' && line() === 'u3')
+
+    stage.setOpen(false)
+    stage.done()
+    check('a stage that is shut (a tour is up, the app is in a pocket) starts nothing', on() === null && line() === 'u3')
+    stage.setOpen(true)
+    check('and goes on when it opens', on() === 'u3')
+    stage.setOpen(false)
+    check('shutting the stage leaves what is on alone', on() === 'u3')
+    stage.setOpen(true)
+
+    stage.offer({ kind: 'credits', key: 'c2' })
+    stage.clear()
+    check('logging out empties the stage', on() === null && line() === '')
+    stage.offer({ kind: 'credits', key: 'c2' })
+    check('and the next person starts fresh', on() === 'c2')
   }
 }
 

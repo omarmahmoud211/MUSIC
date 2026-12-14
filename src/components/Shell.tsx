@@ -121,6 +121,9 @@ function AccountMenu() {
               Open the admin panel
             </Link>
           )}
+          <Link to="/profile" role="menuitem" onClick={() => setOpen(false)} className={item}>
+            Your profile
+          </Link>
           <button type="button" role="menuitem" onClick={() => show('profile')} className={item}>
             Change name and face
           </button>

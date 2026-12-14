@@ -428,6 +428,11 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
                       Replay the tour
                     </button>
                   )}
+                  {view && !preview && progress?.listenerNumber != null && (
+                    <Link to="/profile" data-stub-chip="" className="underline underline-offset-4">
+                      Your ticket stub #{progress.listenerNumber}
+                    </Link>
+                  )}
                   {asAdmin && (
                     <Link to={`/admin/releases/${release.id}`} className="underline underline-offset-4">
                       Edit this release

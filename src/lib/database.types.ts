@@ -882,6 +882,15 @@ export type Database = {
         Args: { p_release_id: string; p_song_id: string }
         Returns: undefined
       }
+      stub_shelf: {
+        Args: { p_user_id: string }
+        Returns: {
+          completed_at: string
+          listener_number: number
+          listeners: number
+          release_id: string
+        }[]
+      }
       unpublish_release: { Args: { p_release_id: string }; Returns: boolean }
       upcoming_releases: {
         Args: Record<PropertyKey, never>

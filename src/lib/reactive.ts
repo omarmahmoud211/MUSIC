@@ -15,6 +15,12 @@ function place(target: EventTarget | null, x: number, y: number): HTMLElement | 
   const box = button.getBoundingClientRect()
   button.style.setProperty('--mx', `${Math.round(x - box.left)}px`)
   button.style.setProperty('--my', `${Math.round(y - box.top)}px`)
+  if (button.classList.contains('tilt')) {
+    // How far from the middle, from -1 to 1 each way: what leans, leans toward it.
+    const lean = (at: number, size: number) => (size > 0 ? Math.min(Math.max((at / size) * 2 - 1, -1), 1).toFixed(2) : '0')
+    button.style.setProperty('--tx', lean(x - box.left, box.width))
+    button.style.setProperty('--ty', lean(y - box.top, box.height))
+  }
   if (button.classList.contains('metal')) {
     // The shine turns to face the pointer: up to a third of a turn either way.
     const across = box.width > 0 ? (x - box.left) / box.width - 0.5 : 0

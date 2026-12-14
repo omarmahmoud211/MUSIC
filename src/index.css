@@ -822,3 +822,211 @@ svg.lock-rattle {
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Ticket stubs
+   --------------------------------------------------------------------------- */
+
+/* A ticket stub: a card with two faces, torn along a dotted line, that turns
+   over when tapped. It leans toward the pointer (--tx and --ty, from -1 to 1,
+   are set by src/lib/reactive.ts) and carries a light where it is touched. */
+.stub {
+  display: block;
+  aspect-ratio: 5 / 8;
+  container-type: inline-size;
+  border-radius: 0.9rem;
+  perspective: 900px;
+  filter: drop-shadow(0 14px 16px rgb(0 0 0 / 0.5));
+}
+/* Its faces carry the light, each in its own shape. */
+.stub.react::after {
+  content: none;
+}
+.stub-flip {
+  --lean-x: 0;
+  --lean-y: 0;
+  --turn: 0deg;
+  position: relative;
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  transform-style: preserve-3d;
+  transform: rotateX(calc(var(--lean-y) * -9deg)) rotateY(calc(var(--lean-x) * 11deg + var(--turn)));
+  transition: transform 700ms cubic-bezier(0.2, 0.85, 0.25, 1.1);
+}
+.stub[data-turned='yes'] .stub-flip {
+  --turn: 180deg;
+}
+.stub[data-lit] .stub-flip {
+  --lean-x: var(--tx, 0);
+  --lean-y: var(--ty, 0);
+}
+@media (hover: hover) {
+  .stub:hover .stub-flip {
+    --lean-x: var(--tx, 0);
+    --lean-y: var(--ty, 0);
+    transition-duration: 180ms;
+  }
+  .stub[data-turned]:active .stub-flip {
+    transition-duration: 700ms;
+  }
+}
+.stub-face {
+  --notch: 4.5cqw;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: inherit;
+  color: var(--ink);
+  background-color: var(--surface);
+  text-align: left;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  /* The two bites where the stub was torn off. */
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at 0 62.5%, #0000 96%, #000),
+    radial-gradient(circle var(--notch) at 100% 62.5%, #0000 96%, #000);
+  -webkit-mask-composite: source-in;
+  mask:
+    radial-gradient(circle var(--notch) at 0 62.5%, #0000 96%, #000),
+    radial-gradient(circle var(--notch) at 100% 62.5%, #0000 96%, #000);
+  mask-composite: intersect;
+}
+.stub-back {
+  transform: rotateY(180deg);
+}
+/* An edge of light all round, and the light under the pointer or finger. */
+.stub-face::before,
+.stub-face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.stub-face::before {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    inset 0 0 0 1px rgb(255 255 255 / 0.12),
+    inset 0 -1px 0 rgb(0 0 0 / 0.3);
+}
+.stub-face::after {
+  background: radial-gradient(circle 60cqw at var(--mx, 50%) var(--my, 0%), rgb(255 255 255 / 0.3), rgb(255 255 255 / 0) 70%);
+  opacity: 0;
+  transition: opacity 320ms ease;
+}
+.stub-back::after {
+  background: radial-gradient(circle 60cqw at calc(100% - var(--mx, 50%)) var(--my, 0%), rgb(255 255 255 / 0.3), rgb(255 255 255 / 0) 70%);
+}
+.stub[data-lit] .stub-face::after {
+  opacity: 1;
+  transition-duration: 90ms;
+}
+@media (hover: hover) {
+  .stub:hover .stub-face::after {
+    opacity: 1;
+  }
+}
+.stub-top {
+  display: block;
+  height: 62.5%;
+  flex-shrink: 0;
+  background-color: color-mix(in oklab, var(--ink) 8%, var(--surface));
+}
+/* The back: the number, large, lit from above in the release's color. */
+.stub-top-back {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1cqw;
+  background: radial-gradient(130% 100% at 50% 0%, color-mix(in oklab, var(--accent) 46%, var(--surface)) 0%, var(--surface) 55%, var(--page-deep) 130%);
+}
+.stub-foot {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1cqw;
+  padding: 4.5cqw 6cqw 5cqw;
+  border-top: 1.5px dashed color-mix(in oklab, var(--ink) 34%, transparent);
+}
+.stub-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: max(0.72rem, 7.6cqw);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.stub-small {
+  font-size: max(0.6rem, 5.4cqw);
+  line-height: 1.25;
+}
+.stub-number {
+  font-size: max(0.95rem, 11cqw);
+  line-height: 1;
+}
+.stub-big {
+  font-size: 40cqw;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+}
+.stub-of {
+  font-size: max(0.75rem, 8cqw);
+}
+
+/* The stub reveal: the stub prints downward out of a slot, a line at a time,
+   then turns over. The times are also in src/stubs/StubReveal.tsx. */
+@keyframes stub-print {
+  from {
+    transform: translateY(-103%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+.stub-slot {
+  position: relative;
+  z-index: 1;
+  height: 0.75rem;
+  width: 15.5rem;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #000, #1a1a1a);
+  box-shadow:
+    inset 0 2px 5px #000,
+    0 1px 0 rgb(255 255 255 / 0.28),
+    0 0 0 1px rgb(255 255 255 / 0.1);
+}
+/* Cut off at the slot, open to the other three sides (the stub leans and
+   turns past its own edges). */
+.stub-window {
+  margin-top: -0.4rem;
+  padding: 0 0 1.5rem;
+  clip-path: inset(0 -4rem -4rem -4rem);
+}
+.stub-print {
+  animation: stub-print 1700ms steps(22, end) 250ms both;
+}
+.stub-late {
+  animation: fade-in 500ms ease 2700ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stub-flip {
+    transform: rotateY(var(--turn));
+    transition: none;
+  }
+  .stub-print,
+  .stub-late {
+    animation: none;
+  }
+}

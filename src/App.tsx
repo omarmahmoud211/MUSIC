@@ -3,7 +3,6 @@ import RequireAdmin from './admin/RequireAdmin.tsx'
 import AuthProvider from './auth/AuthProvider.tsx'
 import RequireMember from './auth/RequireMember.tsx'
 import LazyScreen from './components/LazyScreen.tsx'
-import UnlockHost from './extras/UnlockHost.tsx'
 import UpdateNote from './components/UpdateNote.tsx'
 import { lazyScreen } from './lib/lazyScreen.ts'
 import DeepLinkTest from './pages/DeepLinkTest.tsx'
@@ -14,12 +13,14 @@ import NetworkTest from './pages/NetworkTest.tsx'
 import NotFound from './pages/NotFound.tsx'
 import ReleasePage from './pages/ReleasePage.tsx'
 import PlayerDock from './player/ui/PlayerDock.tsx'
-import EndCreditsHost from './tour/EndCreditsHost.tsx'
+import StageHost from './stage/StageHost.tsx'
 
 // The admin panel is downloaded only when the admin opens it.
 const AdminRoutes = lazyScreen(() => import('./admin/AdminRoutes.tsx'))
 // Behind the song is a page of its own, fetched when somebody opens one.
 const BehindSong = lazyScreen(() => import('./pages/BehindSong.tsx'))
+// So are the profiles.
+const Profile = lazyScreen(() => import('./pages/Profile.tsx'))
 
 export default function App() {
   return (
@@ -54,6 +55,21 @@ export default function App() {
             </RequireMember>
           }
         />
+
+        {/* Your own profile, and a friend's. */}
+        {['/profile', '/friend/:username'].map((path) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <RequireMember>
+                <LazyScreen>
+                  <Profile />
+                </LazyScreen>
+              </RequireMember>
+            }
+          />
+        ))}
 
         {/* The admin only. A draft or a scheduled release, as friends will see it. */}
         <Route
@@ -96,10 +112,9 @@ export default function App() {
       </Routes>
       {/* The music goes on from screen to screen. */}
       <PlayerDock />
-      {/* The credits of a release roll when its last song has been heard. */}
-      <EndCreditsHost />
-      {/* What a listen has just opened shows on whichever screen is on. */}
-      <UnlockHost />
+      {/* What a listen has earned plays on whichever screen is on: the end
+          credits of a release, its ticket stub, what it unlocked. */}
+      <StageHost />
       <UpdateNote />
     </AuthProvider>
   )

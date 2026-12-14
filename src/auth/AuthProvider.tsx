@@ -8,6 +8,7 @@ import { forgetLyrics } from '../lib/lyricsStore.ts'
 import { forgetAllMediaLinks } from '../lib/media.ts'
 import { locks, player } from '../player/app.ts'
 import { supabase } from '../lib/supabase.ts'
+import { stage } from '../stage/app.ts'
 import { AuthContext, type AuthContextValue, type AuthState, type Profile } from './AuthContext.ts'
 
 type ProfileLoad =
@@ -49,6 +50,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       player.stop()
       locks.clear()
       unlocks.clear()
+      stage.clear()
     }
   }, [userId])
 
