@@ -367,6 +367,49 @@ export type Database = {
         }
         Relationships: []
       }
+      reactions: {
+        Row: {
+          created_at: string
+          emoji: string
+          id: string
+          song_id: string
+          t_ms: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          emoji: string
+          id?: string
+          song_id: string
+          t_ms: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          emoji?: string
+          id?: string
+          song_id?: string
+          t_ms?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reactions_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reactions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       release_audience: {
         Row: {
           release_id: string
@@ -880,6 +923,23 @@ export type Database = {
       }
       net_check: { Args: Record<PropertyKey, never>; Returns: string }
       publish_release: { Args: { p_release_id: string }; Returns: string }
+      react: {
+        Args: { p_emoji: string; p_song_id: string; p_t_ms: number }
+        Returns: {
+          created_at: string
+          emoji: string
+          id: string
+          song_id: string
+          t_ms: number
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "reactions"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       release_extras: {
         Args: { p_as_friend?: boolean; p_release_id: string }
         Returns: {

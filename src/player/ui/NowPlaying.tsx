@@ -19,7 +19,9 @@ import { useAnalysis } from './useAnalysis.ts'
 import { useLoopVideo } from './useLoopVideo.ts'
 import { useLyrics } from './useLyrics.ts'
 import { PlayGlyph, PlayingBars, TitleLine } from './parts.tsx'
+import { ReactionMarks, ReactionRow } from './Reactions.tsx'
 import SeekBar from './SeekBar.tsx'
+import { useReactions } from './useReactions.ts'
 import Sheet from './Sheet.tsx'
 
 // The Now Playing screen: the cover, the title, the time bar and the controls
@@ -32,6 +34,7 @@ const REPEAT_WORDS: Record<Repeat, string> = { off: 'Repeat is off', all: 'Repea
 export default function NowPlaying({ onClose }: { onClose: () => void }) {
   const track = useCurrentTrack()
   const status = usePlayer((state) => state.status)
+  const reactions = useReactions(track?.songId)
   const message = usePlayer((state) => state.message)
   const shuffle = usePlayer((state) => state.shuffle)
   // While the release keeps shuffle locked, its button is a padlock. A press
@@ -190,7 +193,11 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
 
-              <SeekBar peaks={analysis?.peaks ?? null} />
+              <div className="relative">
+                <SeekBar peaks={analysis?.peaks ?? null} />
+                <ReactionMarks model={reactions} tall={Boolean(analysis?.peaks)} />
+              </div>
+              <ReactionRow model={reactions} />
 
               <div className="flex items-center justify-between">
                 {shuffleLocked ? (

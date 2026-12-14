@@ -1155,3 +1155,93 @@ svg.lock-rattle {
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Reactions
+   --------------------------------------------------------------------------- */
+
+/* A reaction somebody left: a small emoji standing on top of the waveform. */
+.reaction-mark {
+  position: absolute;
+  top: -0.55rem;
+  transform: translateX(-50%);
+  font-size: 0.62rem;
+  line-height: 1;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.5));
+}
+/* A reaction as playback passes it: it floats up from the waveform and fades. */
+@keyframes reaction-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(0.5);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -1.2rem) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -6rem) scale(1);
+  }
+}
+.reaction-float {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  animation: reaction-float 1800ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.reaction-button {
+  display: flex;
+  height: 2.5rem;
+  width: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 1.35rem;
+  line-height: 1;
+  transition: transform 160ms ease;
+}
+.reaction-button:active:not(:disabled) {
+  transform: scale(1.35) translateY(-0.2rem);
+}
+.reaction-button:disabled {
+  opacity: 0.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes reaction-float {
+    0%,
+    100% {
+      opacity: 0;
+      transform: translate(-50%, -1.5rem);
+    }
+    20%,
+    80% {
+      opacity: 1;
+      transform: translate(-50%, -1.5rem);
+    }
+  }
+}
+
+/* The dot beside "Listening now": it breathes. */
+@keyframes live-dot {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+.live-dot {
+  height: 0.55rem;
+  width: 0.55rem;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  animation: live-dot 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}
