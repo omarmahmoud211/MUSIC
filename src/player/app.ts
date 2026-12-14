@@ -1,4 +1,6 @@
 import { useStore } from 'zustand'
+import { unlocks } from '../extras/unlocks.ts'
+import type { Looks } from '../lib/extraView.ts'
 import type { LibraryRelease } from '../lib/library.ts'
 import { sendListen } from '../lib/listens.ts'
 import { forgetMediaLink, knownMediaLink, mediaLinks } from '../lib/media.ts'
@@ -37,8 +39,11 @@ const listens = createListens({
   newId,
   volume: () => (sound.muted ? 0 : sound.volume),
   send: sendListen,
-  // A full listen may be the one that opens shuffle.
-  onFull: (track) => void locks.refresh(track.releaseId),
+  // A full listen may be the one that opens shuffle, or an extra.
+  onFull: (track) => {
+    void locks.refresh(track.releaseId)
+    void unlocks.refresh(track.releaseId)
+  },
 })
 
 export const player = createPlayer({
@@ -89,7 +94,10 @@ export function useCurrentTrack(): PlayerTrack | null {
 
 // The tracks of a release as the player wants them. A track whose sound is
 // missing is left out.
-export function playerTracks(release: LibraryRelease, tracks: readonly Track[]): PlayerTrack[] {
+//
+// looks: by song, the loop video and visualizer style that an open extra
+// gives the song in place of its own.
+export function playerTracks(release: LibraryRelease, tracks: readonly Track[], looks: Readonly<Record<string, Looks>> = {}): PlayerTrack[] {
   const ready: PlayerTrack[] = []
   for (const track of tracks) {
     if (!track.versionId || !track.audioPath) continue
@@ -106,8 +114,8 @@ export function playerTracks(release: LibraryRelease, tracks: readonly Track[]):
       theme: release.theme,
       palette: release.palette,
       analysisPath: track.analysisPath,
-      loopVideo: track.loopVideoPath,
-      visualizer: track.visualizer,
+      loopVideo: looks[track.songId]?.loopVideo ?? track.loopVideoPath,
+      visualizer: looks[track.songId]?.visualizer ?? track.visualizer,
     })
   }
   return ready

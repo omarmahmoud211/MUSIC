@@ -27,10 +27,11 @@ export const ruleFieldsOf = (extra: Extra): RuleFields => ({
   unlockAt: extra.rule_unlock_at,
 })
 
-// The extras of a release or of a song, in their order.
+// The extras of a release or of a song, in their order. The rule of a hidden
+// track is not among them: that is edited where the track is hidden.
 export async function loadExtras(owner: ExtraOwner): Promise<Extra[]> {
   if (!supabase) throw new Error(NO_SERVER)
-  const query = supabase.from('extras').select('*')
+  const query = supabase.from('extras').select('*').neq('kind', 'hidden_track')
   const { data, error } = await ('releaseId' in owner ? query.eq('release_id', owner.releaseId) : query.eq('song_id', owner.songId))
     .order('position')
     .order('created_at')
@@ -44,7 +45,7 @@ export async function countSongExtras(songIds: readonly string[]): Promise<Map<s
   if (!supabase) throw new Error(NO_SERVER)
   const counts = new Map<string, number>()
   if (songIds.length === 0) return counts
-  const { data, error } = await supabase.from('extras').select('song_id').in('song_id', [...songIds])
+  const { data, error } = await supabase.from('extras').select('song_id').in('song_id', [...songIds]).neq('kind', 'hidden_track')
   if (error) throw explain(error, 'load the extras')
   for (const row of data) if (row.song_id) counts.set(row.song_id, (counts.get(row.song_id) ?? 0) + 1)
   return counts
@@ -241,4 +242,32 @@ export async function loadListeners(): Promise<Listener[]> {
   const { data, error } = await supabase.from('profiles').select('id, display_name, username').eq('role', 'listener').order('created_at')
   if (error) throw explain(error, 'load your friends')
   return data.map((row) => ({ id: row.id, name: row.display_name.trim() || row.username }))
+}
+
+// --- Hidden tracks --------------------------------------------------------------
+
+// The rule that opens a hidden track, or null when the song is not hidden.
+export async function loadHiddenRule(songId: string): Promise<Extra | null> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.from('extras').select('*').eq('song_id', songId).eq('kind', 'hidden_track').maybeSingle()
+  if (error) throw explain(error, 'load the rule of the hidden track')
+  return data
+}
+
+// Hides a track of a release from friends and answers with the rule that
+// opens it. A new rule starts as "only by hand" and secret.
+export async function hideTrack(releaseId: string, songId: string): Promise<Extra> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const hidden = await supabase.rpc('hide_track', { p_release_id: releaseId, p_song_id: songId })
+  if (hidden.error) throw explain(hidden.error, 'hide the track')
+  const { data, error } = await supabase.from('extras').select('*').eq('id', hidden.data).single()
+  if (error) throw explain(error, 'load the rule of the hidden track')
+  return data
+}
+
+// Makes a hidden track an ordinary one again. Its rule is deleted.
+export async function showTrack(releaseId: string, songId: string): Promise<void> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { error } = await supabase.rpc('show_track', { p_release_id: releaseId, p_song_id: songId })
+  if (error) throw explain(error, 'show the track')
 }

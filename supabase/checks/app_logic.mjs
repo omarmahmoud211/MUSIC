@@ -107,6 +107,9 @@ import { barShare, finishRate, listenedFor, peopleOf, pilesBy, rateText, timeAgo
 import { clockAt, dropoffSummary, filled, hundred, outline, partAt, sideNumbers, stopsOf, stretches, worstStop } from '../../src/lib/dropoff.ts'
 import { createListens, SEND_TRIES } from '../../src/player/listens.ts'
 import { createLocks } from '../../src/player/locks.ts'
+import { createUnlocks } from '../../src/extras/unlockStore.ts'
+import { behindCount, extraName, goalLine, goalsOf, groupExtras, lockedDetail, looksOf, namesLine, newlyOpen, opensInSheet, revealKind, revealTitle } from '../../src/lib/extraView.ts'
+import { readSeen, withSeen } from '../../src/lib/unlockSeen.ts'
 import { formatSize, LOOP_MAX_BYTES, LOOP_MAX_SECONDS, LOOP_SLACK_SECONDS, loopFacts, loopFileProblem, loopLengthProblem, loopPath, looksLikeMp4 } from '../../src/lib/loopVideo.ts'
 import {
   cardTime,
@@ -2172,6 +2175,148 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   check('audio must be MP3 or M4A, not empty, and 20 MB at most', extraAudioProblem({ name: 'a.wav', type: 'audio/wav', size: 10 }, null)?.includes('MP3 or M4A') === true && extraAudioProblem({ name: 'a.mp3', type: 'audio/mpeg', size: 0 }, 'mp3') === 'This file is empty.' && extraAudioProblem({ name: 'a.mp3', type: 'audio/mpeg', size: EXTRA_AUDIO_MAX_BYTES + 1 }, 'mp3')?.includes('20 MB at most') === true && extraAudioProblem({ name: 'a.mp3', type: 'audio/mpeg', size: EXTRA_AUDIO_MAX_BYTES }, 'mp3') === null)
   check('a photo is saved with its longer side at 1600 at most, in its own shape', same(photoSize(4000, 3000), { width: 1600, height: 1200 }) && same(photoSize(3000, 4000), { width: 1200, height: 1600 }))
   check('and never made bigger than it is', same(photoSize(800, 600), { width: 800, height: 600 }) && same(photoSize(5000, 3), { width: 1600, height: 1 }))
+}
+
+// ---------------------------------------------------------------------------
+// Extras on the listener screens (step 4.2): how the list from the server is
+// sorted onto the release page, the crew's goal bars, what a locked row
+// says, what an open extra changes on Now Playing, and the unlock reveal.
+{
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const extra = (id, more = {}) => ({
+    id, releaseId: 'rel', songId: null, kind: 'note', title: '', position: 1, unlocked: false, body: null, mediaPath: null,
+    ruleType: 'manual', ruleSongId: null, ruleReleaseId: null, unlockAt: null, have: null, need: null, ...more,
+  })
+  const ofSong = (id, songId, more = {}) => extra(id, { releaseId: null, songId, ...more })
+  const nameOf = (id) => ({ s1: 'Night Drive', s2: 'Slow Burn' })[id] ?? null
+  const when = (iso) => `on ${iso.slice(0, 10)}`
+
+  check('a row is called by its title, or by what kind of thing it is', extraName(extra('a', { title: ' First demo ' })) === 'First demo' && extraName(extra('a', { kind: 'images' })) === 'Photos' && extraName(extra('a', { kind: 'hidden_track' })) === 'Hidden track')
+  check('notes, audio and photos open in a panel; the rest do not', ['note', 'audio', 'images'].every(opensInSheet) && !['video', 'visualizer', 'hidden_track'].some(opensInSheet))
+
+  // Sorting the list.
+  const list = [
+    extra('r1', { unlocked: true }),
+    extra('r2', { kind: 'audio' }),
+    ofSong('a1', 's1', { unlocked: true }),
+    ofSong('a2', 's1', { kind: 'video' }),
+    ofSong('b1', 's2', { kind: 'images' }),
+    ofSong('h1', null, { kind: 'hidden_track', title: 'One more' }),
+    ofSong('h2', 's9', { kind: 'hidden_track', unlocked: true }),
+  ]
+  const groups = groupExtras(list)
+  check('the release\u2019s own extras stay together, in their order', same(groups.release.map((one) => one.id), ['r1', 'r2']))
+  check('each song has its own, open and locked alike', same(Object.keys(groups.songs), ['s1', 's2']) && same(groups.songs.s1.map((one) => one.id), ['a1', 'a2']) && same(groups.songs.s2.map((one) => one.id), ['b1']))
+  check('a hidden track that is still locked is a row to show', same(groups.hidden.map((one) => one.id), ['h1']))
+  check('one that has opened is a song to mark, and no row', same(groups.found, ['s9']) && !groups.release.concat(...Object.values(groups.songs)).some((one) => one.kind === 'hidden_track'))
+  check('an empty list sorts into nothing', same(groupExtras([]), { release: [], songs: {}, hidden: [], found: [] }))
+  check('how much of a song\u2019s page is open', same(behindCount(groups.songs.s1), { open: 1, all: 2 }) && same(behindCount(undefined), { open: 0, all: 0 }))
+
+  // The goal bars.
+  const goal = (id, more) => extra(id, { ruleType: 'group_goal', ruleReleaseId: 'rel', have: 18, need: 25, title: id, ...more })
+  const goals = goalsOf([goal('Demo'), goal('Photos'), goal('Far', { need: 100 }), goal('Song goal', { ruleReleaseId: null, ruleSongId: 's1', have: 30, need: 25, unlocked: true }), extra('x', { ruleType: 'song_listens', have: 1, need: 3 }), goal('Broken', { have: null })])
+  check('extras that wait for the same count of the same thing share one bar', goals.length === 3 && same(goals.find((one) => one.key === 'release:25')?.opens, ['Demo', 'Photos']))
+  check('goals under way come first, the nearest first; reached ones last', same(goals.map((one) => one.key), ['release:25', 'release:100', 's1:25']))
+  check('a reached goal is full and never over', same(goals[2], { key: 's1:25', have: 25, need: 25, songId: 's1', done: true, opens: ['Song goal'] }))
+  check('the bar reads like the spec', goalLine(goals[0]) === 'Crew listens 18 / 25')
+  check('other rules and goals without numbers make no bar', goalsOf([extra('x', { ruleType: 'song_listens', have: 1, need: 3 }), goal('y', { need: 0 })]).length === 0)
+  check('what a goal opens, in a few words', namesLine([]) === '' && namesLine(['A']) === 'A' && namesLine(['A', 'B']) === 'A and B' && namesLine(['A', 'B', 'C', 'D']) === 'A, B and 2 more')
+
+  // A locked row.
+  check('listens of a song name the song', lockedDetail(extra('a', { ruleType: 'song_listens', ruleSongId: 's1', have: 2, need: 5 }), nameOf, when) === '2 of 5 listens of \u201cNight Drive\u201d')
+  check('a song the listener cannot see is not named', lockedDetail(extra('a', { ruleType: 'song_listens', ruleSongId: 'gone', have: 2, need: 5 }), nameOf, when) === '2 of 5 listens')
+  check('a goal on a song names it too; one on the release does not', lockedDetail(goal('a', { ruleReleaseId: null, ruleSongId: 's2' }), nameOf, when) === 'Crew listens 18 / 25 of \u201cSlow Burn\u201d' && lockedDetail(goal('a'), nameOf, when) === 'Crew listens 18 / 25')
+  check('a date is said the way the screen wants it', lockedDetail(extra('a', { ruleType: 'date', unlockAt: '2026-12-25T19:00:00.000Z' }), nameOf, when) === 'Opens on 2026-12-25')
+  check('completing counts tracks, and by hand is simply locked', lockedDetail(extra('a', { ruleType: 'release_complete', ruleReleaseId: 'rel', have: 3, need: 7 }), nameOf, when) === '3 of 7 tracks heard' && lockedDetail(extra('a'), nameOf, when) === 'Locked')
+
+  // Looks.
+  const looks = looksOf([
+    ofSong('v1', 's1', { kind: 'video', unlocked: true, mediaPath: 'extras/v1/loop-a.mp4' }),
+    ofSong('v2', 's1', { kind: 'video', unlocked: true, mediaPath: 'extras/v2/loop-b.mp4' }),
+    ofSong('v3', 's1', { kind: 'video' }),
+    ofSong('z1', 's1', { kind: 'visualizer', unlocked: true, body: 'bars' }),
+    ofSong('z2', 's2', { kind: 'visualizer', unlocked: true, body: 'auto' }),
+    ofSong('z3', 's2', { kind: 'visualizer', unlocked: true, body: 'sparkles' }),
+    ofSong('n1', 's2', { kind: 'note', unlocked: true, body: 'bars' }),
+  ])
+  check('an open loop video and visualizer style replace the song\u2019s own; the last open one wins', same(looks, { s1: { loopVideo: 'extras/v2/loop-b.mp4', visualizer: 'bars' } }))
+  check('locked ones, and styles that are not styles, change nothing', looks.s2 === undefined)
+
+  // The reveal.
+  const now = [extra('always', { unlocked: true, ruleType: 'always' }), extra('seen', { unlocked: true }), extra('new', { unlocked: true, ruleType: 'song_listens' }), extra('locked')]
+  check('what opened since the last look: open, once locked, not shown yet', same(newlyOpen(now, new Set(['seen'])).map((one) => one.id), ['new']))
+  check('every kind has its words in the reveal', ['note', 'audio', 'images', 'video', 'visualizer', 'hidden_track'].every((kind) => revealKind(kind).length > 3) && revealKind('hidden_track') === 'A hidden track')
+  check('the reveal counts what opened', revealTitle(1) === 'Unlocked' && revealTitle(3) === '3 unlocked')
+
+  // What the device remembers.
+  check('the device\u2019s note of shown unlocks reads back, whatever was saved', same(readSeen('["a","b"]'), ['a', 'b']) && same(readSeen(null), []) && same(readSeen('not json'), []) && same(readSeen('{"a":1}'), []) && same(readSeen('["a",3,null]'), ['a']))
+  check('new ones are added once, the oldest go first', same(withSeen(['a', 'b'], ['b', 'c']), ['a', 'b', 'c']) && withSeen(Array.from({ length: 400 }, (_, index) => 'x' + index), ['new']).length === 400 && withSeen(Array.from({ length: 400 }, (_, index) => 'x' + index), ['new'])[0] === 'x1')
+
+  // The keeper of extras.
+  {
+    const seen = new Map()
+    const memory = { read: (user) => new Set(seen.get(user) ?? []), add: (user, ids) => seen.set(user, [...(seen.get(user) ?? []), ...ids]) }
+    const answers = { rel: [extra('a', { ruleType: 'song_listens' })] }
+    const asked = []
+    let hold = null
+    const unlocks = createUnlocks({
+      load: async (id) => {
+        asked.push(id)
+        if (hold) await hold
+        if (answers[id] === 'fail') throw new Error('offline')
+        return answers[id] ?? []
+      },
+      seen: memory,
+    })
+    const state = () => unlocks.store.getState()
+
+    unlocks.put('rel', [extra('a', { unlocked: true, ruleType: 'song_listens' })])
+    check('with nobody logged in as a friend, nothing is revealed', state().reveal === null && state().lists.rel.length === 1)
+    unlocks.setPerson('early')
+    check('a list that came before the app knew who is there is looked through once it knows', same(state().reveal?.extras.map((one) => one.id), ['a']))
+    check('a reveal that never reached the screen is not remembered as shown', seen.get('early') === undefined)
+    unlocks.clear()
+    unlocks.setPerson('me')
+    unlocks.put('rel', [extra('a', { ruleType: 'song_listens' }), extra('free', { unlocked: true, ruleType: 'always' })])
+    check('locked extras and always-open ones set off nothing', state().reveal === null)
+    answers.rel = [extra('a', { unlocked: true, ruleType: 'song_listens' }), extra('b', { unlocked: true, ruleType: 'group_goal' })]
+    await unlocks.refresh('rel')
+    check('asking the server again finds what opened, and offers it', same(state().reveal?.extras.map((one) => one.id), ['a', 'b']) && state().reveal.releaseId === 'rel')
+    unlocks.shown()
+    check('it is noted as shown the moment it is on screen', same(seen.get('me'), ['a', 'b']))
+    answers.other = [extra('c', { unlocked: true })]
+    await unlocks.refresh('other')
+    check('one reveal at a time: what opens meanwhile waits', same(state().reveal.extras.map((one) => one.id), ['a', 'b']) && state().lists.other.length === 1)
+    unlocks.closeReveal()
+    check('closing the reveal brings up what waited', same(state().reveal?.extras.map((one) => one.id), ['c']) && state().reveal.releaseId === 'other')
+    unlocks.closeReveal()
+    check('then there is nothing left to show', state().reveal === null)
+    await unlocks.refresh('rel')
+    check('what was shown once is never offered again', state().reveal === null)
+
+    asked.length = 0
+    let release
+    hold = new Promise((resolve) => (release = resolve))
+    const first = unlocks.refresh('rel')
+    const second = unlocks.refresh('rel')
+    release()
+    hold = null
+    await Promise.all([first, second])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    check('two questions at the same moment share one, and one more is asked after it', asked.length === 2)
+    answers.rel = 'fail'
+    await unlocks.refresh('rel')
+    check('no answer: what was known stays', state().lists.rel.length === 2)
+
+    unlocks.clear()
+    unlocks.setPerson('you')
+    answers.rel = [extra('a', { unlocked: true, ruleType: 'song_listens' })]
+    await unlocks.refresh('rel')
+    unlocks.closeReveal()
+    check('another person on the same device gets their own reveal, noted when it is closed at the latest', same(seen.get('you'), ['a']) && state().reveal === null)
+    unlocks.clear()
+    check('logging out forgets the lists and the reveal', same(state(), { lists: {}, reveal: null }))
+  }
 }
 
 const failed = results.filter((passed) => !passed).length

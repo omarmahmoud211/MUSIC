@@ -84,7 +84,7 @@ const TITLE_IDEAS: Record<ExtraKind, string> = {
   images: 'Like “In the studio”',
   video: 'Like “The other loop”',
   visualizer: 'Like “A new look”',
-  hidden_track: '',
+  hidden_track: 'Like “???” or “One more thing”',
 }
 
 type Load = { status: 'loading' } | { status: 'ready' } | { status: 'error'; message: string }
@@ -224,7 +224,9 @@ export default function ExtrasEditor({ songId, title, hint }: { songId?: string;
   )
 }
 
-function ExtraCard({
+// One extra as a card. fixed: the card stands by itself (the rule of a hidden
+// track), so it cannot be moved or deleted from here.
+export function ExtraCard({
   extra,
   number,
   count,
@@ -234,6 +236,7 @@ function ExtraCard({
   onSaved,
   onRemoved,
   onMove,
+  fixed = false,
 }: {
   extra: Extra
   number: number
@@ -244,6 +247,7 @@ function ExtraCard({
   onSaved: (saved: Extra) => void
   onRemoved: () => void
   onMove: (by: -1 | 1) => void
+  fixed?: boolean
 }) {
   const group = useId()
   const [title, setTitle] = useState(extra.title)
@@ -319,11 +323,13 @@ function ExtraCard({
           <Chip tone="green">{kindLabel(extra.kind)}</Chip>
           <SaveNote state={saving} onRetry={() => void saver.flush()} />
         </div>
-        <p className="text-sm text-neutral-400">{EXTRA_KINDS.find((entry) => entry.value === extra.kind)?.says}</p>
+        <p className="text-sm text-neutral-400">
+          {EXTRA_KINDS.find((entry) => entry.value === extra.kind)?.says ?? 'The rule that opens this track. Until it passes for a friend, the track is not on their tracklist.'}
+        </p>
       </div>
 
       <TextField
-        label="Title"
+        label={extra.kind === 'hidden_track' ? 'What the locked row is called' : 'Title'}
         name="extra-title"
         placeholder={TITLE_IDEAS[extra.kind]}
         value={title}
@@ -567,7 +573,7 @@ function ExtraCard({
 
       {problem && <ErrorNote>{problem}</ErrorNote>}
 
-      {asking ? (
+      {fixed ? null : asking ? (
         <Confirm
           question={
             <>

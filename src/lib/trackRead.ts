@@ -27,6 +27,8 @@ export interface Track {
   edition: Edition
   // When a deluxe track came (or comes) out.
   availableAt: string | null
+  // A hidden track: friends get it only once its rule has passed for them.
+  isHidden: boolean
 }
 
 // One mix of a song.
@@ -54,10 +56,11 @@ interface SongRow {
   version: { id: string; duration_ms: number; audio_path: string; analysis_path: string | null } | null
 }
 
-function toTrack(song: SongRow, edition: Edition = 'standard', availableAt: string | null = null): Track {
+function toTrack(song: SongRow, edition: Edition = 'standard', availableAt: string | null = null, isHidden: boolean = false): Track {
   return {
     edition,
     availableAt,
+    isHidden,
     songId: song.id,
     title: song.title,
     features: song.features,
@@ -73,15 +76,16 @@ function toTrack(song: SongRow, edition: Edition = 'standard', availableAt: stri
 // The tracks of a release, in order: the release as it came out first, then
 // the deluxe tracks.
 //
-// onlyOut: friends never receive a hidden track or one that comes later; the
-// admin does. With onlyOut the admin gets what friends get.
+// onlyOut: friends never receive a track that comes later; the admin does.
+// With onlyOut the admin gets what is out. (A hidden track comes to a friend
+// only once its rule has passed for them; the admin always gets it, marked.)
 export async function loadTracks(releaseId: string, onlyOut: boolean = false): Promise<Track[]> {
   if (!supabase) throw new Error(NO_SERVER)
-  let query = supabase.from('release_tracks').select(`position, edition, available_at, song:songs!inner(${SONG_FIELDS})`).eq('release_id', releaseId)
-  if (onlyOut) query = query.eq('is_hidden', false).or(`available_at.is.null,available_at.lte."${new Date().toISOString()}"`)
+  let query = supabase.from('release_tracks').select(`position, edition, available_at, is_hidden, song:songs!inner(${SONG_FIELDS})`).eq('release_id', releaseId)
+  if (onlyOut) query = query.or(`available_at.is.null,available_at.lte."${new Date().toISOString()}"`)
   const { data, error } = await query.order('edition').order('position')
   if (error) throw explain(error, 'load the tracks')
-  return data.map((row) => toTrack(row.song, row.edition, row.available_at))
+  return data.map((row) => toTrack(row.song, row.edition, row.available_at, row.is_hidden))
 }
 
 // Every mix of these songs that this person may hear, the oldest first. A

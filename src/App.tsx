@@ -3,6 +3,7 @@ import RequireAdmin from './admin/RequireAdmin.tsx'
 import AuthProvider from './auth/AuthProvider.tsx'
 import RequireMember from './auth/RequireMember.tsx'
 import LazyScreen from './components/LazyScreen.tsx'
+import UnlockHost from './extras/UnlockHost.tsx'
 import UpdateNote from './components/UpdateNote.tsx'
 import { lazyScreen } from './lib/lazyScreen.ts'
 import DeepLinkTest from './pages/DeepLinkTest.tsx'
@@ -17,6 +18,8 @@ import EndCreditsHost from './tour/EndCreditsHost.tsx'
 
 // The admin panel is downloaded only when the admin opens it.
 const AdminRoutes = lazyScreen(() => import('./admin/AdminRoutes.tsx'))
+// Behind the song is a page of its own, fetched when somebody opens one.
+const BehindSong = lazyScreen(() => import('./pages/BehindSong.tsx'))
 
 export default function App() {
   return (
@@ -41,12 +44,33 @@ export default function App() {
           }
         />
 
+        <Route
+          path="/release/:id/song/:songId"
+          element={
+            <RequireMember>
+              <LazyScreen>
+                <BehindSong />
+              </LazyScreen>
+            </RequireMember>
+          }
+        />
+
         {/* The admin only. A draft or a scheduled release, as friends will see it. */}
         <Route
           path="/preview/:id"
           element={
             <RequireAdmin>
               <ReleasePage preview />
+            </RequireAdmin>
+          }
+        />
+        <Route
+          path="/preview/:id/song/:songId"
+          element={
+            <RequireAdmin>
+              <LazyScreen>
+                <BehindSong preview />
+              </LazyScreen>
             </RequireAdmin>
           }
         />
@@ -74,6 +98,8 @@ export default function App() {
       <PlayerDock />
       {/* The credits of a release roll when its last song has been heard. */}
       <EndCreditsHost />
+      {/* What a listen has just opened shows on whichever screen is on. */}
+      <UnlockHost />
       <UpdateNote />
     </AuthProvider>
   )

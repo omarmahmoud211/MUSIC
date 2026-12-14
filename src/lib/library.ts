@@ -1,5 +1,7 @@
 import type { Credit } from './credits.ts'
 import { explain, NO_SERVER } from './errors.ts'
+import { loadReleaseExtras } from './extraRead.ts'
+import type { FriendExtra } from './extraView.ts'
 import { paletteOf, themeOf, type Release, type ReleaseType } from './releaseInfo.ts'
 import { supabase } from './supabase.ts'
 import type { Theme } from './theme.ts'
@@ -97,6 +99,9 @@ export interface ReleaseView {
   // The mixes of each song that has more than one to hear, by song, the
   // oldest first. Empty unless the release shows older mixes.
   mixes: Record<string, SongVersion[]>
+  // What comes with the release and its songs besides the music, as this
+  // person gets it: open, or locked with how far along they are.
+  extras: FriendExtra[]
 }
 
 // The page of one release also needs what its tour shows.
@@ -108,18 +113,29 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // this id that this person may see.
 //
 // preview: for the admin, any release at all (a draft, a scheduled one), with
-// the tracks friends will get.
+// the tracks and extras a friend who has not listened to anything will get.
 export async function loadReleaseView(id: string, asAdmin: boolean, preview: boolean = false): Promise<ReleaseView | null> {
   if (!supabase) throw new Error(NO_SERVER)
   if (!UUID.test(id)) return null
   let query = supabase.from('releases').select(VIEW_FIELDS).eq('id', id)
   if (asAdmin && !preview) query = query.neq('status', 'draft').lte('release_at', new Date().toISOString())
-  const [found, tracks] = await Promise.all([query.maybeSingle(), loadTracks(id, asAdmin)])
+  const [found, every, extras] = await Promise.all([
+    query.maybeSingle(),
+    loadTracks(id, asAdmin),
+    // Extras are a nicety: without them the release still plays.
+    loadReleaseExtras(id, asAdmin && preview).catch((): FriendExtra[] => []),
+  ])
   if (found.error) throw explain(found.error, 'load the release')
   if (!found.data) {
     known.delete(id)
     return null
   }
+  // The database gives a friend a hidden track only once its rule has
+  // passed. The admin gets every track, so here he is shown the ones whose
+  // rule counts as passed for him: all of them, or in a preview those a new
+  // friend would have.
+  const openHidden = new Set(extras.filter((extra) => extra.kind === 'hidden_track' && extra.unlocked).map((extra) => extra.songId))
+  const tracks = asAdmin ? every.filter((track) => !track.isHidden || openHidden.has(track.songId)) : every
 
   const songIds = tracks.map((track) => track.songId)
   const owners = [`release_id.eq.${id}`, ...(songIds.length > 0 ? [`song_id.in.(${songIds.join(',')})`] : [])]
@@ -151,6 +167,7 @@ export async function loadReleaseView(id: string, asAdmin: boolean, preview: boo
       .map((track) => ({ songId: track.songId, title: track.title, credits: data.filter((credit) => credit.song_id === track.songId) }))
       .filter((song) => song.credits.length > 0),
     mixes,
+    extras,
   }
 }
 

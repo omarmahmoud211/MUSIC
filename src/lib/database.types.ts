@@ -774,6 +774,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      hide_track: {
+        Args: { p_release_id: string; p_song_id: string }
+        Returns: string
+      }
       listen_dropoff: {
         Args: { p_release_id: string; p_song_id: string }
         Returns: {
@@ -802,7 +806,7 @@ export type Database = {
       net_check: { Args: Record<PropertyKey, never>; Returns: string }
       publish_release: { Args: { p_release_id: string }; Returns: string }
       release_extras: {
-        Args: { p_release_id: string }
+        Args: { p_as_friend?: boolean; p_release_id: string }
         Returns: {
           body: string
           have: number
@@ -873,6 +877,10 @@ export type Database = {
           p_user_ids: string[]
         }
         Returns: number
+      }
+      show_track: {
+        Args: { p_release_id: string; p_song_id: string }
+        Returns: undefined
       }
       unpublish_release: { Args: { p_release_id: string }; Returns: boolean }
       upcoming_releases: {

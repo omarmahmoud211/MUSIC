@@ -690,3 +690,135 @@ svg.lock-rattle {
       0 0 0.9em color-mix(in oklab, var(--accent) 55%, transparent);
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Extras: the progress line of a rule, and the unlock reveal
+   --------------------------------------------------------------------------- */
+
+/* A thin line that fills as a rule gets closer. --part goes from 0 to 1. */
+.meter {
+  display: block;
+  height: 0.3125rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 13%, transparent);
+}
+.meter > i {
+  display: block;
+  width: calc(var(--part, 0) * 100%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 700ms cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+
+/* The reveal: the padlock shakes and breaks in two, a ring of the release's
+   color spreads from it, and what it kept opens up row by row. */
+@keyframes unlock-shake {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  18% {
+    transform: rotate(-14deg);
+  }
+  38% {
+    transform: rotate(11deg);
+  }
+  58% {
+    transform: rotate(-8deg);
+  }
+  78% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes unlock-left {
+  to {
+    transform: translate(-30px, 22px) rotate(-26deg);
+    opacity: 0;
+  }
+}
+@keyframes unlock-right {
+  to {
+    transform: translate(30px, 22px) rotate(26deg);
+    opacity: 0;
+  }
+}
+@keyframes unlock-ring {
+  from {
+    transform: scale(0.3);
+    opacity: 0.95;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+@keyframes unlock-expand {
+  to {
+    grid-template-rows: 1fr;
+  }
+}
+@keyframes unlock-slide {
+  from {
+    transform: translateY(18px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.unlock-lock {
+  transform-origin: 50% 30%;
+  animation: unlock-shake 560ms ease both;
+}
+.unlock-half {
+  animation: 600ms cubic-bezier(0.3, 0.7, 0.2, 1) 540ms both;
+}
+.unlock-half-left {
+  clip-path: inset(-20% 50% -20% -20%);
+  animation-name: unlock-left;
+}
+.unlock-half-right {
+  clip-path: inset(-20% -20% -20% 50%);
+  animation-name: unlock-right;
+}
+.unlock-ring {
+  border: 2px solid var(--accent);
+  opacity: 0;
+  animation: unlock-ring 760ms ease-out 540ms both;
+}
+.unlock-late {
+  animation: fade-in 420ms ease 820ms both;
+}
+/* A row opens from nothing to its own height, and its content slides in. */
+.unlock-row {
+  display: grid;
+  grid-template-rows: 0fr;
+  animation: unlock-expand 520ms cubic-bezier(0.2, 0.85, 0.25, 1) calc(900ms + var(--order, 0) * 150ms) both;
+}
+.unlock-row > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.unlock-item {
+  animation: unlock-slide 520ms cubic-bezier(0.2, 0.85, 0.25, 1) calc(960ms + var(--order, 0) * 150ms) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meter > i {
+    transition: none;
+  }
+  .unlock-lock {
+    display: none;
+  }
+  .unlock-late,
+  .unlock-item {
+    animation: fade-in 200ms ease both;
+  }
+  .unlock-row {
+    grid-template-rows: 1fr;
+    animation: none;
+  }
+}

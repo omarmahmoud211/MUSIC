@@ -134,6 +134,7 @@ export async function registerTrack(releaseId: string, place: SongPlace, title: 
     visualizer: 'auto',
     edition: 'standard',
     availableAt: null,
+    isHidden: false,
   }
   if (!deluxe) return track
   // The server picked the moment when none was given: ask what it is.

@@ -1810,6 +1810,169 @@ select set_config('storage.allow_delete_query', 'true', true);
 delete from storage.objects where bucket_id = 'media' and (name like 'extras/00000000-0000-4000-e000-00000000006%' or name like 'extras/00000000-0000-4000-e000-000000000070%');
 
 -- ---------------------------------------------------------------------------
+-- 3o. Hidden tracks (step 4.2)
+-- ---------------------------------------------------------------------------
+-- One more release, out for everyone:
+--   b000-...71  an EP of three tracks (songs 71, 72 and 73)
+-- The admin hides song 73. It has a loop video, and a note (extra e000-...71)
+-- that is always open.
+insert into public.releases (id, title, type, status, release_at, audience_mode) values
+  ('00000000-0000-4000-b000-000000000071', 'Hidden tracks', 'ep', 'live', now() - interval '1 day', 'everyone');
+insert into public.songs (id, title)
+select ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'Song ' || n from generate_series(71, 73) as n;
+insert into public.song_versions (id, song_id, label, audio_path, duration_ms)
+select ('00000000-0000-4000-d000-0000000000' || n)::uuid, ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'First',
+  'songs/00000000-0000-4000-c000-0000000000' || n || '/00000000-0000-4000-d000-0000000000' || n || '/audio.mp3', 180000
+from generate_series(71, 73) as n;
+update public.songs set current_version_id = replace(id::text, '-c000-', '-d000-')::uuid where id::text like '00000000-0000-4000-c000-00000000007%';
+insert into public.release_tracks (release_id, song_id, position)
+select '00000000-0000-4000-b000-000000000071', ('00000000-0000-4000-c000-0000000000' || n)::uuid, n - 70 from generate_series(71, 73) as n;
+insert into public.extras (id, song_id, kind, title, body, media_path) values
+  ('00000000-0000-4000-e000-000000000071', '00000000-0000-4000-c000-000000000073', 'note', 'About 73', 'Words of 71', 'extras/00000000-0000-4000-e000-000000000071/file');
+insert into storage.objects (bucket_id, name) values
+  ('media', 'songs/00000000-0000-4000-c000-000000000073/00000000-0000-4000-d000-000000000073/audio.mp3'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000073/loop.mp4'),
+  ('media', 'extras/00000000-0000-4000-e000-000000000071/file');
+
+insert into q values
+  ('tracks of 71', $$select coalesce(string_agg(right(song_id::text, 2), ',' order by position), 'none') from public.release_tracks where release_id = '00000000-0000-4000-b000-000000000071'$$),
+  ('hide 73', $$select (public.hide_track('00000000-0000-4000-b000-000000000071', '00000000-0000-4000-c000-000000000073') is not null)::text$$),
+  ('show 73', $$with x as (select public.show_track('00000000-0000-4000-b000-000000000071', '00000000-0000-4000-c000-000000000073')) select count(*) from x$$),
+  ('rule of 73', $$select count(*) from public.extras where song_id = '00000000-0000-4000-c000-000000000073' and kind = 'hidden_track'$$),
+  ('extras of 71', $$select coalesce(string_agg(kind || ' ' || case when unlocked then 'open' else 'locked' end || coalesce(' ' || have || '/' || need, '') || ' of ' || coalesce(right(song_id::text, 2), 'unknown'), ', ' order by kind::text), 'none')
+     from public.release_extras('00000000-0000-4000-b000-000000000071')$$),
+  ('extras of 71 as a new friend', $$select coalesce(string_agg(kind || ' ' || case when unlocked then 'open' else 'locked' end || coalesce(' ' || have || '/' || need, '') || ' of ' || coalesce(right(song_id::text, 2), 'unknown'), ', ' order by kind::text), 'none')
+     from public.release_extras('00000000-0000-4000-b000-000000000071', true)$$),
+  ('progress of 71', $$select heard || ' of ' || tracks || ', done ' || (completed_at is not null) from public.release_progress('00000000-0000-4000-b000-000000000071')$$);
+
+-- Only the admin hides a track or shows it again.
+select pg_temp.check_as(p.who || ' cannot ' || f.n, p.uid, f.s, 'ERROR 42501')
+from (values
+  ('friend', '00000000-0000-4000-a000-000000000002'::uuid),
+  ('account without profile', '00000000-0000-4000-a000-000000000004'::uuid),
+  ('visitor', null::uuid)
+) as p (who, uid),
+(values
+  ('hide a track', (select sql from q where name = 'hide 73')),
+  ('show a hidden track', (select sql from q where name = 'show 73'))
+) as f (n, s);
+
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('before it is hidden a friend has all three tracks', '00000000-0000-4000-a000-000000000002'::uuid, (select sql from q where name = 'tracks of 71'), '71,72,73'),
+  ('a song that is not on the release cannot be hidden there', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.hide_track('00000000-0000-4000-b000-000000000071', '00000000-0000-4000-c000-000000000001') is null$$, 'ERROR P0001'),
+  ('the admin hides the third track', '00000000-0000-4000-a000-000000000001'::uuid, (select sql from q where name = 'hide 73'), 'true'),
+  ('the track carries the flag', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select string_agg(right(song_id::text, 2) || ' ' || is_hidden, ', ' order by position) from public.release_tracks where release_id = '00000000-0000-4000-b000-000000000071'$$, '71 false, 72 false, 73 true'),
+  ('its song got the rule that opens it: only by hand, and secret', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select rule_type || ' ' || show_when_locked from public.extras where song_id = '00000000-0000-4000-c000-000000000073' and kind = 'hidden_track'$$, 'manual false'),
+  ('hiding it once more keeps the one rule', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select (public.hide_track('00000000-0000-4000-b000-000000000071', '00000000-0000-4000-c000-000000000073') = (select id from public.extras where song_id = '00000000-0000-4000-c000-000000000073' and kind = 'hidden_track'))::text$$, 'true'),
+  ('a song cannot have two such rules', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.extras (song_id, kind) values ('00000000-0000-4000-c000-000000000073', 'hidden_track') returning 1) select count(*) from x$$, 'ERROR 23505'),
+  ('and a release cannot have one: it belongs to a song', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.extras (release_id, kind) values ('00000000-0000-4000-b000-000000000071', 'hidden_track') returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('the admin hides the second track too', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select (public.hide_track('00000000-0000-4000-b000-000000000071', '00000000-0000-4000-c000-000000000072') is not null)::text$$, 'true'),
+  ('but not the last one that is left for everyone', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.hide_track('00000000-0000-4000-b000-000000000071', '00000000-0000-4000-c000-000000000071') is null$$, 'ERROR P0001'),
+  ('the admin shows the second track again', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (select public.show_track('00000000-0000-4000-b000-000000000071', '00000000-0000-4000-c000-000000000072')) select count(*) from x$$, '1'),
+  ('and its rule is gone with the hiding', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.extras where song_id = '00000000-0000-4000-c000-000000000072'$$, '0'),
+
+  -- Hidden, with a rule nobody has passed.
+  ('a friend no longer gets the hidden track', '00000000-0000-4000-a000-000000000002'::uuid, (select sql from q where name = 'tracks of 71'), '71,72'),
+  ('nor its song', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.songs where id = '00000000-0000-4000-c000-000000000073'$$, '0'),
+  ('nor its mix', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.song_versions where song_id = '00000000-0000-4000-c000-000000000073'$$, '0'),
+  ('nor the note that belongs to it', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.extras where id = '00000000-0000-4000-e000-000000000071'$$, '0'),
+  ('and cannot report a listen of it', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(95, 73, 73, 71, 0), 'ERROR 42501'),
+  ('a secret hidden track shows nothing at all', '00000000-0000-4000-a000-000000000002'::uuid, (select sql from q where name = 'extras of 71'), 'none'),
+  ('the admin still has every track', '00000000-0000-4000-a000-000000000001'::uuid, (select sql from q where name = 'tracks of 71'), '71,72,73'),
+
+  -- The admin gives it a rule: one full listen of the first track, shown locked.
+  ('the admin sets its rule', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.extras set rule_type = 'song_listens', rule_threshold = 1, rule_song_id = '00000000-0000-4000-c000-000000000071', show_when_locked = true, title = 'One more'
+       where song_id = '00000000-0000-4000-c000-000000000073' and kind = 'hidden_track' returning 1) select count(*) from x$$, '1'),
+  ('shown locked, it comes with its progress and without saying which song it is', '00000000-0000-4000-a000-000000000002'::uuid,
+   (select sql from q where name = 'extras of 71'), 'hidden_track locked 0/1 of unknown'),
+  ('and with the title the admin gave the locked row', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select title || ' / ' || coalesce(body, 'no words') || ' / ' || coalesce(media_path, 'no file') from public.release_extras('00000000-0000-4000-b000-000000000071')$$, 'One more / no words / no file'),
+  ('the track itself is still not theirs', '00000000-0000-4000-a000-000000000002'::uuid, (select sql from q where name = 'tracks of 71'), '71,72'),
+  ('the admin, as himself, gets everything open', '00000000-0000-4000-a000-000000000001'::uuid,
+   (select sql from q where name = 'extras of 71'), 'hidden_track open 0/1 of 73, note open of 73'),
+  ('and in his preview what a new friend gets', '00000000-0000-4000-a000-000000000001'::uuid,
+   (select sql from q where name = 'extras of 71 as a new friend'), 'hidden_track locked 0/1 of unknown'),
+  ('locked there too without words or file', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.release_extras('00000000-0000-4000-b000-000000000071', true) where body is not null or media_path is not null or song_id is not null$$, '0')
+) as t (n, u, s, e);
+select pg_temp.file_as(who, uid, f, '0')
+from (values
+  ('friend one, while the track is hidden,', '00000000-0000-4000-a000-000000000002'::uuid, 'songs/00000000-0000-4000-c000-000000000073/00000000-0000-4000-d000-000000000073/audio.mp3'),
+  ('friend one, while the track is hidden,', '00000000-0000-4000-a000-000000000002'::uuid, 'songs/00000000-0000-4000-c000-000000000073/loop.mp4'),
+  ('friend one, while the track is hidden,', '00000000-0000-4000-a000-000000000002'::uuid, 'extras/00000000-0000-4000-e000-000000000071/file')
+) as t (who, uid, f);
+
+-- Friend one hears the first track in full: the hidden track joins the
+-- tracklist, for that friend only.
+select pg_temp.full_listen(91, 2, 71, 71, 50);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('the rule passed: the hidden track joins the tracklist', '00000000-0000-4000-a000-000000000002'::uuid, (select sql from q where name = 'tracks of 71'), '71,72,73'),
+  ('with its song', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select title from public.songs where id = '00000000-0000-4000-c000-000000000073'$$, 'Song 73'),
+  ('its mix', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.song_versions where song_id = '00000000-0000-4000-c000-000000000073'$$, '1'),
+  ('and what belongs to it', '00000000-0000-4000-a000-000000000002'::uuid,
+   (select sql from q where name = 'extras of 71'), 'hidden_track open 1/1 of 73, note open of 73'),
+  ('a listen of it can be reported', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(96, 73, 73, 71, 0), 'false / false'),
+  ('asking for the preview changes nothing for a friend', '00000000-0000-4000-a000-000000000002'::uuid,
+   (select sql from q where name = 'extras of 71 as a new friend'), 'hidden_track open 1/1 of 73, note open of 73'),
+  ('the friend who has not listened still has two tracks', '00000000-0000-4000-a000-000000000003'::uuid, (select sql from q where name = 'tracks of 71'), '71,72'),
+  ('and the locked row', '00000000-0000-4000-a000-000000000003'::uuid, (select sql from q where name = 'extras of 71'), 'hidden_track locked 0/1 of unknown'),
+  ('a hidden track does not count toward completing the release, open or not', '00000000-0000-4000-a000-000000000002'::uuid,
+   (select sql from q where name = 'progress of 71'), '1 of 2, done false')
+) as t (n, u, s, e);
+select pg_temp.file_as(who, uid, f, e)
+from (values
+  ('friend one, with the track open,', '00000000-0000-4000-a000-000000000002'::uuid, 'songs/00000000-0000-4000-c000-000000000073/00000000-0000-4000-d000-000000000073/audio.mp3', '1'),
+  ('friend one, with the track open,', '00000000-0000-4000-a000-000000000002'::uuid, 'songs/00000000-0000-4000-c000-000000000073/loop.mp4', '1'),
+  ('friend one, with the track open,', '00000000-0000-4000-a000-000000000002'::uuid, 'extras/00000000-0000-4000-e000-000000000071/file', '1'),
+  ('friend two, for whom it is still hidden,', '00000000-0000-4000-a000-000000000003'::uuid, 'songs/00000000-0000-4000-c000-000000000073/00000000-0000-4000-d000-000000000073/audio.mp3', '0')
+) as t (who, uid, f, e);
+
+select pg_temp.full_listen(92, 2, 72, 71, 40);
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('the two tracks that are there for everyone complete the release', '00000000-0000-4000-a000-000000000002'::uuid, (select sql from q where name = 'progress of 71'), '2 of 2, done true'),
+  ('the admin opens the hidden track by hand for everyone', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.manual_unlocks (extra_id, user_id) select id, null from public.extras where song_id = '00000000-0000-4000-c000-000000000073' and kind = 'hidden_track' returning 1) select count(*) from x$$, '1'),
+  ('now the other friend has it too', '00000000-0000-4000-a000-000000000003'::uuid, (select sql from q where name = 'tracks of 71'), '71,72,73'),
+  ('and so does a new friend, in the admin''s preview', '00000000-0000-4000-a000-000000000001'::uuid,
+   (select sql from q where name = 'extras of 71 as a new friend'), 'hidden_track open 0/1 of 73, note open of 73'),
+  ('the admin takes that back', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (delete from public.manual_unlocks where extra_id in (select id from public.extras where kind = 'hidden_track' and song_id = '00000000-0000-4000-c000-000000000073') returning 1) select count(*) from x$$, '1'),
+  ('and it is hidden from that friend again', '00000000-0000-4000-a000-000000000003'::uuid, (select sql from q where name = 'tracks of 71'), '71,72'),
+  ('the admin shows the track to everyone', '00000000-0000-4000-a000-000000000001'::uuid, (select sql from q where name = 'show 73'), '1'),
+  ('its rule is gone', '00000000-0000-4000-a000-000000000001'::uuid, (select sql from q where name = 'rule of 73'), '0'),
+  ('the note of the song stays', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.extras where id = '00000000-0000-4000-e000-000000000071'$$, '1'),
+  ('and every friend has the track', '00000000-0000-4000-a000-000000000003'::uuid, (select sql from q where name = 'tracks of 71'), '71,72,73')
+) as t (n, u, s, e);
+
+-- The extra release, its songs, their extras and files go again.
+delete from public.extras where id = '00000000-0000-4000-e000-000000000071';
+delete from public.songs where id::text like '00000000-0000-4000-c000-00000000007%';
+delete from public.releases where id = '00000000-0000-4000-b000-000000000071';
+delete from q where name in ('tracks of 71', 'hide 73', 'show 73', 'rule of 73', 'extras of 71', 'extras of 71 as a new friend', 'progress of 71');
+select set_config('storage.allow_delete_query', 'true', true);
+delete from storage.objects where bucket_id = 'media' and (name like 'songs/00000000-0000-4000-c000-00000000007%' or name like 'extras/00000000-0000-4000-e000-000000000071%');
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

@@ -276,6 +276,7 @@ function TrackRow({ track, index, count, reorder }: { track: Track; index: numbe
   return (
     <li
       data-edition={track.edition}
+      data-hidden={track.isHidden ? 'yes' : undefined}
       className={`flex gap-3 rounded-2xl border p-3 ${held ? 'border-emerald-400 bg-neutral-900 shadow-xl shadow-black/60' : 'border-neutral-800 bg-neutral-900/50'}`}
     >
       <div className="flex shrink-0 flex-col items-center gap-1">
@@ -319,6 +320,12 @@ function TrackRow({ track, index, count, reorder }: { track: Track; index: numbe
           <p data-deluxe-line="" className="flex flex-wrap items-center gap-2 text-sm text-neutral-400">
             <Chip tone="green">Deluxe</Chip>
             {track.availableAt && (isOut(track, openedAt) ? `Out since ${cairoDateTime(track.availableAt)}` : `Drops ${cairoDateTime(track.availableAt)} (Cairo time)`)}
+          </p>
+        )}
+        {track.isHidden && (
+          <p data-hidden-line="" className="flex flex-wrap items-center gap-2 text-sm text-neutral-400">
+            <Chip tone="amber">Hidden</Chip>
+            Friends get it once its rule passes. Set the rule in Song details.
           </p>
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

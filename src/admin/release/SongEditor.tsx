@@ -9,6 +9,7 @@ import { card, SaveNote, StepLinks } from '../parts.tsx'
 import { CreditsEditor } from './Credits.tsx'
 import ExtrasEditor from './ExtrasEditor.tsx'
 import SongDeluxe from './SongDeluxe.tsx'
+import SongHidden from './SongHidden.tsx'
 import SongLook from './SongLook.tsx'
 import SongLoop from './SongLoop.tsx'
 import SongMixes from './SongMixes.tsx'
@@ -91,6 +92,8 @@ function Editor({ track, number, count }: { track: Track; number: number; count:
       </section>
 
       {track.edition === 'deluxe' && <SongDeluxe track={track} />}
+
+      <SongHidden track={track} />
 
       <SongMixes track={track} />
 

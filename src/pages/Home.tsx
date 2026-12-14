@@ -7,6 +7,7 @@ import InstallReminder from '../components/InstallReminder.tsx'
 import Shell from '../components/Shell.tsx'
 import { useMediaLinks } from '../components/useMediaLinks.ts'
 import { messageOf } from '../lib/errors.ts'
+import { looksOf } from '../lib/extraView.ts'
 import { describeRelease, loadLibrary, loadReleaseView, type LibraryRelease } from '../lib/library.ts'
 import { mediaLinks } from '../lib/media.ts'
 import { typeLabel } from '../lib/releaseInfo.ts'
@@ -82,7 +83,7 @@ export default function Home() {
     loadReleaseView(newestId, asAdmin).then(
       (view) => {
         if (cancelled || !view) return
-        const tracks = playerTracks(view.release, view.tracks)
+        const tracks = playerTracks(view.release, view.tracks, looksOf(view.extras))
         setReady({ id: newestId, tracks })
         void mediaLinks(tracks.map((track) => track.audioPath)).catch(() => undefined)
       },

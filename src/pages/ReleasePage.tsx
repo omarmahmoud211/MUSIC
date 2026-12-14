@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
 import ComingView from '../components/ComingView.tsx'
 import Cover from '../components/Cover.tsx'
 import Shell from '../components/Shell.tsx'
 import { useMediaLinks } from '../components/useMediaLinks.ts'
+import { LockedRow } from '../extras/parts.tsx'
+import { ExtraRows, GoalBars } from '../extras/ReleaseExtras.tsx'
+import { unlocks, useExtras } from '../extras/unlocks.ts'
 import type { Credit } from '../lib/credits.ts'
 import { messageOf } from '../lib/errors.ts'
+import { behindCount, goalsOf, groupExtras, looksOf } from '../lib/extraView.ts'
 import { knownRelease, loadPreview, loadReleaseView, playedSongs, type ReleaseView } from '../lib/library.ts'
 import { mediaLinks } from '../lib/media.ts'
 import { typeLabel } from '../lib/releaseInfo.ts'
@@ -32,6 +36,12 @@ import Tour from '../tour/Tour.tsx'
 // Tracks added after the release came out stand under a Deluxe line, with a
 // NEW tag until the listener has played them. Where the release shows older
 // mixes, a song that has more than one says so and lists them.
+//
+// Extras: the crew's goals stand above the tracks as bars; a hidden track
+// that is still locked shows as a locked row at the end of the tracklist
+// (unless it is kept secret); a song that comes with something has a way to
+// its "behind the song" page; and the extras of the release itself are
+// listed under the tracks.
 
 type Loaded =
   | { status: 'loading' }
@@ -122,7 +132,28 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
   // The songs as the player takes them. Their links are fetched ahead, so
   // that a tap starts the music at once (a phone only lets sound start right
   // inside a tap).
-  const queue = useMemo(() => (view ? playerTracks(view.release, view.tracks) : null), [view])
+  // What comes with the release, as last heard from the server: a listen
+  // while the page is open may have opened something. (A preview keeps the
+  // list it was loaded with: that of a friend who has not listened yet.)
+  const live = useExtras(preview ? null : id)
+  const extras = useMemo(() => (view ? (live ?? view.extras) : []), [view, live])
+  const parts = useMemo(() => groupExtras(extras), [extras])
+  const goals = useMemo(() => goalsOf(extras), [extras])
+  useEffect(() => {
+    // Noted for every screen; what is newly open sets off the reveal.
+    if (view && !preview) unlocks.put(id, view.extras)
+  }, [view, preview, id])
+  // A hidden track that has just opened is not among the tracks yet: the
+  // release is loaded once more, so that it joins them.
+  const fetched = useRef(new Set<string>())
+  useEffect(() => {
+    if (!view) return
+    const missing = parts.found.filter((songId) => !view.tracks.some((track) => track.songId === songId) && !fetched.current.has(songId))
+    if (missing.length === 0) return
+    for (const songId of missing) fetched.current.add(songId)
+    setTries((count) => count + 1)
+  }, [view, parts])
+  const queue = useMemo(() => (view ? playerTracks(view.release, view.tracks, looksOf(extras)) : null), [view, extras])
   useEffect(() => {
     if (queue && queue.length > 0) void mediaLinks(queue.map((track) => track.audioPath)).catch(() => undefined)
   }, [queue])
@@ -203,10 +234,12 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
     if (index >= 0) player.playQueue(next, { index })
   }
   const groups = view ? byEdition(view.tracks) : null
+  const nameOf = (songId: string) => view?.tracks.find((track) => track.songId === songId)?.title ?? null
   const row = (track: Track, index: number) => {
     const on = track.songId === onNow
     const mixes = view?.mixes[track.songId]
     const open = mixesOf === track.songId
+    const behind = behindCount(parts.songs[track.songId])
     const fresh = played !== null && isNew(track, played.has(track.songId) || started.includes(track.songId), openedAt)
     return (
       <li key={track.songId} data-track={track.songId} className="border-b border-ink/10 last:border-b-0">
@@ -227,8 +260,25 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
               NEW
             </span>
           )}
+          {track.isHidden && (
+            <span data-found="" className="glass shrink-0 self-center rounded-full px-2 py-0.5 text-[0.68rem] leading-4 font-semibold">
+              Hidden track
+            </span>
+          )}
           <span className="shrink-0 text-sm text-muted tabular-nums">{formatDuration(track.durationMs)}</span>
         </button>
+        {behind.all > 0 && (
+          <div className="flex pb-3 pl-11">
+            <Link
+              to={`${preview ? '/preview' : '/release'}/${id}/song/${track.songId}`}
+              data-behind={track.songId}
+              className="react glass rounded-full px-3 py-1 text-xs font-semibold"
+            >
+              Behind the song
+              {behind.open < behind.all && <span className="font-normal text-muted"> {behind.open === 0 ? 'locked' : `${behind.open} of ${behind.all} open`}</span>}
+            </Link>
+          </div>
+        )}
         {mixes && (
           <div className="flex flex-col gap-2 pb-3 pl-11">
             <button
@@ -389,12 +439,23 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
           </section>
         )}
 
+        {view && <GoalBars goals={goals} nameOf={nameOf} />}
+
         {view && (
           <section aria-labelledby="tracks-heading">
             <h2 id="tracks-heading" className="sr-only">
               Tracks
             </h2>
             <ol className="flex flex-col">{groups?.standard.map((track, index) => row(track, index))}</ol>
+            {parts.hidden.length > 0 && (
+              <ul aria-label="Hidden tracks" data-hidden-tracks="" className="flex flex-col border-t border-ink/10">
+                {parts.hidden.map((extra) => (
+                  <li key={extra.id} className="border-b border-ink/10 last:border-b-0">
+                    <LockedRow extra={extra} nameOf={nameOf} hidden />
+                  </li>
+                ))}
+              </ul>
+            )}
             {groups && groups.deluxe.length > 0 && (
               <>
                 <div data-deluxe-line="" className="mt-7 mb-1 flex items-center gap-3 px-1">
@@ -406,6 +467,15 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
                 </ol>
               </>
             )}
+          </section>
+        )}
+
+        {view && parts.release.length > 0 && (
+          <section aria-labelledby="extras-heading" data-release-extras="" className="flex flex-col gap-2 border-t border-ink/10 pt-8">
+            <h2 id="extras-heading" className="text-lg font-semibold">
+              Extras
+            </h2>
+            <ExtraRows extras={parts.release} nameOf={nameOf} label="Extras of this release" />
           </section>
         )}
 

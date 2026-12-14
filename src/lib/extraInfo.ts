@@ -144,14 +144,15 @@ export interface LockedFacts {
   unlockAt: string | null
 }
 
-// The line under a locked extra: how far along its rule is.
-export function lockedLine(extra: LockedFacts): string {
+// The line under a locked extra: how far along its rule is. `when` puts a
+// moment into words (on Cairo's clock, unless told otherwise).
+export function lockedLine(extra: LockedFacts, when: (iso: string) => string = cairoDateTime): string {
   const { have, need } = extra
   const counted = have !== null && need !== null && need > 0
   if (extra.ruleType === 'song_listens' && counted) return `${Math.min(have, need)} of ${need} ${need === 1 ? 'listen' : 'listens'}`
   if (extra.ruleType === 'release_complete' && counted) return `${Math.min(have, need)} of ${need} tracks heard`
   if (extra.ruleType === 'group_goal' && counted) return `Crew listens ${Math.min(have, need)} / ${need}`
-  if (extra.ruleType === 'date' && extra.unlockAt) return `Opens ${cairoDateTime(extra.unlockAt)}`
+  if (extra.ruleType === 'date' && extra.unlockAt) return `Opens ${when(extra.unlockAt)}`
   return 'Locked'
 }
 
