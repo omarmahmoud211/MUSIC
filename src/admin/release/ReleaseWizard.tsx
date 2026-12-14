@@ -10,8 +10,8 @@ import type { WizardContext } from './wizard.ts'
 import { createReleaseWork } from './work.ts'
 
 // The frame around the steps of one release: it loads the release, shows its
-// name and state, and hands it to the step on screen. Each later build step
-// adds a wizard step here (look, extras, audience and schedule, publish).
+// name and state, and hands it to the step on screen. Later build steps add
+// more wizard steps here (extras, audience and schedule, preview).
 
 type Loaded = { status: 'loading' } | { status: 'missing' } | { status: 'error'; message: string } | { status: 'ready'; release: Release }
 
@@ -20,6 +20,8 @@ type Loaded = { status: 'loading' } | { status: 'missing' } | { status: 'error';
 const STEPS = [
   { to: '.', label: 'Basics', end: true },
   { to: 'tracks', label: 'Tracks', end: false },
+  { to: 'look', label: 'Look', end: false },
+  { to: 'publish', label: 'Publish', end: false },
 ]
 
 const STATUS_TONES = { draft: 'grey', scheduled: 'amber', live: 'green' } as const
@@ -133,7 +135,7 @@ function Steps({ release, update }: { release: Release; update: (saved: Partial<
         <p className="flex flex-wrap items-center gap-2 text-sm text-neutral-400">
           <Chip tone={STATUS_TONES[release.status]}>{STATUS_LABELS[release.status]}</Chip>
           {typeLabel(release.type)}
-          {release.status === 'draft' && <span>· Friends cannot see a draft.</span>}
+          {release.status === 'draft' ? <span>· Friends cannot see a draft.</span> : <span>· Friends can see it.</span>}
         </p>
       </div>
 
@@ -144,7 +146,7 @@ function Steps({ release, update }: { release: Release; update: (saved: Partial<
             to={step.to}
             end={step.end}
             className={({ isActive }) =>
-              `flex-1 rounded-xl border px-3 py-2.5 text-center text-sm font-medium ${
+              `flex-1 rounded-xl border px-1 py-2.5 text-center text-sm font-medium ${
                 isActive ? 'border-emerald-400 bg-emerald-500/10 text-emerald-300' : 'border-neutral-700 text-neutral-300'
               }`
             }

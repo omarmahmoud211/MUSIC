@@ -88,7 +88,7 @@ try {
     await page.type('input[name="username"]', person.username)
     await page.type('input[name="password"]', person.password)
     await page.click('Log in')
-    const home = async () => (await page.path()) === '/' && (await page.text()).includes(`@${person.username}`)
+    const home = async () => (await page.path()) === '/' && (await page.account()) === person.username
     if (!(await page.waitFor(home, { timeout: 25000 }))) throw new Error(`Could not log in as ${person.username}. The page shows: ${await page.text()}`)
   }
   const fitsScreen = () => page.js('document.documentElement.scrollWidth <= window.innerWidth + 1')
@@ -143,7 +143,7 @@ try {
   await page.goto(`/admin/releases/${randomUUID()}/tracks`)
   check('a friend who types the address of a Tracks step is refused', (await page.waitText('Admin only')) && !(await page.text()).includes('Add songs'), await page.text())
   await page.goto('/')
-  await page.need('Log out')
+  await page.openAccount()
   await page.click('Log out')
   await page.need('No account yet?')
 
@@ -488,11 +488,11 @@ try {
   check('nothing asked to confirm leaving when no upload was running', page.dialogs.length === asked + 1, show(page.dialogs))
 
   // --- Deleting the release with its songs --------------------------------------------------------------------------------------
-  await page.click('Done')
+  await page.click('← All releases')
   await page.waitFor(async () => (await page.path()) === '/admin/releases')
   const CARDS = 'main li'
   const card = () => page.js(`[...document.querySelectorAll('${CARDS}')].find((item) => item.innerText.includes(${show(title)}))?.innerText ?? ''`)
-  check('Done goes back to the list, which shows the number of tracks', await page.waitFor(async () => (await card()).includes('EP · 3 tracks · started')), await card())
+  check('back on the list, the release shows its number of tracks', await page.waitFor(async () => (await card()).includes('EP · 3 tracks · started')), await card())
   const songIds = (await dbTracks()).map((track) => track.songId)
   await page.click('Delete', { within: CARDS, containing: title })
   check('deleting a release with tracks says its songs go too', await page.waitText('Its cover and its 3 songs are deleted too'), await page.text())

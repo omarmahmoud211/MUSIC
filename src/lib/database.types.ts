@@ -419,6 +419,7 @@ export type Database = {
       }
       delete_release: { Args: { p_release_id: string }; Returns: boolean }
       net_check: { Args: Record<PropertyKey, never>; Returns: string }
+      publish_release: { Args: { p_release_id: string }; Returns: string }
       remove_track: {
         Args: { p_release_id: string; p_song_id: string }
         Returns: boolean
@@ -427,6 +428,7 @@ export type Database = {
         Args: { p_release_id: string; p_song_ids: string[] }
         Returns: undefined
       }
+      unpublish_release: { Args: { p_release_id: string }; Returns: boolean }
     }
     Enums: {
       audience_mode: "everyone" | "selected"

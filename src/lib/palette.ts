@@ -1,4 +1,4 @@
-import { chroma, distance, labToRgb, rgbToLab, toHex, type Lab } from './color.ts'
+import { chroma, distance, labToRgb, PALETTE_SIZE, rgbToLab, toHex, type Lab } from './color.ts'
 
 // Picks the colors of a picture: the ones that cover most of it, plus its most
 // vivid one. The release's theme is built from these.
@@ -6,7 +6,7 @@ import { chroma, distance, labToRgb, rgbToLab, toHex, type Lab } from './color.t
 // The answer is always the same for the same pixels (nothing here is random),
 // and it is always exactly `size` colors, most-used first.
 
-export const PALETTE_SIZE = 5
+export { PALETTE_SIZE }
 
 // The pixels are first sorted into this many groups of similar colors.
 const GROUPS = 12

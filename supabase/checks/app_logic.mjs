@@ -1,8 +1,8 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist and the upload queue. No server is contacted and nothing is
-// uploaded.
+// tracklist, the upload queue and the release themes. No server is contacted
+// and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
 
@@ -25,6 +25,7 @@ import {
   titleFromFileName,
   typeAfterCountChange,
 } from '../../src/lib/songs.ts'
+import { buildTheme, contrast, DEFAULT_THEME, luminance, picksOf, READABLE, themeVariables } from '../../src/lib/theme.ts'
 import { createTracklist } from '../../src/lib/tracklist.ts'
 import { createTrackQueue } from '../../src/lib/trackQueue.ts'
 import { plural } from '../../src/lib/words.ts'
@@ -677,6 +678,106 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   queue.add([{ name: 'j.mp3' }])
   await idle()
   check('the list still works afterwards', log.at(-1) === 'done j.mp3' && queue.jobs().length === 0, show(log))
+}
+
+// --- Release themes ---------------------------------------------------------------
+{
+  const show = (value) => JSON.stringify(value)
+  check('black on white stands out 21 to 1, and a color from itself 1 to 1', Math.abs(contrast('#000000', '#ffffff') - 21) < 1e-9 && contrast('#3366cc', '#3366cc') === 1)
+  check('brightness runs from 0 for black to 1 for white', luminance('#000000') === 0 && Math.abs(luminance('#ffffff') - 1) < 1e-9)
+  check('with no cover and no picks, the app keeps its own look', buildTheme(null) === DEFAULT_THEME && buildTheme(null, {}) === DEFAULT_THEME)
+  const own = DEFAULT_THEME
+  check(
+    "the app's own look is readable",
+    [own.text, own.muted, own.accent].every((color) => [own.background, own.deep, own.surface].every((under) => contrast(color, under) >= READABLE)) && contrast(own.onAccent, own.accent) >= READABLE,
+  )
+
+  // Every color of a theme can be read on its page.
+  const problems = (theme, picks = {}) => {
+    const found = []
+    for (const [name, value] of Object.entries(theme)) if (!isHex(value)) found.push(`${name} is not a color: ${value}`)
+    for (const name of ['text', 'muted', 'accent']) {
+      if (contrast(theme[name], theme.background) < READABLE) found.push(`${name} on the background: ${contrast(theme[name], theme.background).toFixed(2)}`)
+      if (contrast(theme[name], theme.deep) < READABLE) found.push(`${name} further down the page: ${contrast(theme[name], theme.deep).toFixed(2)}`)
+      if (contrast(theme[name], theme.surface) < READABLE) found.push(`${name} on a card: ${contrast(theme[name], theme.surface).toFixed(2)}`)
+    }
+    // A card can be told from the page, or is the page.
+    if (theme.surface !== theme.background && contrast(theme.surface, theme.background) < 1.04) found.push(`cards look like the page: ${contrast(theme.surface, theme.background).toFixed(3)}`)
+    if (contrast(theme.onAccent, theme.accent) < READABLE) found.push(`words on the accent: ${contrast(theme.onAccent, theme.accent).toFixed(2)}`)
+    if (picks.background && theme.background !== picks.background) found.push('the picked background was changed')
+    return found
+  }
+
+  // Made-up colors that are the same on every run.
+  let seed = 20261214
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 2 ** 32
+  }
+  const color = () => toHex([0, 1, 2].map(() => Math.floor(random() * 256)))
+  const palette = () => [0, 1, 2, 3, 4].map(color)
+
+  const covers = {
+    'a white cover': ['#ffffff', '#f2f2f2', '#e0e0e0', '#cccccc', '#b3b3b3'],
+    'a black cover': ['#000000', '#0d0d0d', '#1a1a1a', '#262626', '#333333'],
+    'a grey cover': ['#808080', '#6e6e6e', '#929292', '#5c5c5c', '#a4a4a4'],
+    'a bright yellow cover': ['#ffe600', '#fff27a', '#ccb800', '#fffbd1', '#998a00'],
+    'a deep blue cover': ['#0a1a5c', '#12309e', '#060d2e', '#2f55d4', '#8aa0ee'],
+    'a red and teal cover': ['#c1121f', '#0b7a75', '#f1e9da', '#19323c', '#f4a261'],
+  }
+  const bad = Object.entries(covers).flatMap(([name, colors]) => problems(buildTheme(colors)).map((problem) => `${name}: ${problem}`))
+  check('every kind of cover gives a page that can be read', bad.length === 0, bad.join(' | '))
+  const dark = Object.values(covers).every((colors) => luminance(buildTheme(colors).background) < 0.12)
+  check('by itself the page is always dark, whatever the cover', dark, show(Object.values(covers).map((colors) => buildTheme(colors).background)))
+
+  let worst = []
+  for (let i = 0; i < 400 && worst.length === 0; i++) {
+    const colors = palette()
+    worst = problems(buildTheme(colors)).map((problem) => `${show(colors)}: ${problem}`)
+  }
+  check('so do 400 made-up covers', worst.length === 0, worst.join(' | '))
+
+  // Picks: any color at all, also ones that cannot work together.
+  worst = []
+  for (let i = 0; i < 600 && worst.length === 0; i++) {
+    const colors = random() < 0.15 ? null : palette()
+    const picks = {}
+    if (random() < 0.7) picks.background = color()
+    if (random() < 0.7) picks.accent = color()
+    if (random() < 0.7) picks.text = color()
+    if (!colors && Object.keys(picks).length === 0) picks.background = color()
+    worst = problems(buildTheme(colors, picks), picks).map((problem) => `${show(colors)} with ${show(picks)}: ${problem}`)
+  }
+  check('and 600 made-up sets of picked colors, with the picked background kept as it is', worst.length === 0, worst.join(' | '))
+
+  const hard = ['#777777', '#767676', '#7a7a7a', '#808080', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ffffff', '#000000']
+  const stuck = hard.flatMap((background) => problems(buildTheme(covers['a red and teal cover'], { background, accent: background, text: background }), { background }).map((problem) => `${background}: ${problem}`))
+  check('even when all three picks are the same color', stuck.length === 0, stuck.join(' | '))
+
+  const cover = covers['a red and teal cover']
+  const auto = buildTheme(cover)
+  check('the same cover always gives the same theme', show(buildTheme([...cover])) === show(auto))
+  check('the accent comes from the most vivid color of the cover', (() => {
+    const [red, green, blue] = hexToRgb(auto.accent)
+    return red > green && red > blue
+  })(), auto.accent)
+  const greys = buildTheme(covers['a grey cover'])
+  check('a cover of greys gets no color of its own: the text color is the accent', greys.accent === greys.text, show(greys))
+  const kept = buildTheme(cover, { accent: '#ffd166', text: '#fffaf0' })
+  check('picks that can be read are used exactly as picked', kept.accent === '#ffd166' && kept.text === '#fffaf0' && kept.background === auto.background, show(kept))
+  const nudged = buildTheme(cover, { accent: '#3a0d0d' })
+  check('a pick that cannot be read is made lighter, not thrown away', nudged.accent !== '#3a0d0d' && contrast(nudged.accent, nudged.background) >= READABLE && hexToRgb(nudged.accent)[0] > hexToRgb(nudged.accent)[2], nudged.accent)
+  const light = buildTheme(cover, { background: '#f5efe6' })
+  check('on a light picked background the words turn dark', luminance(light.text) < 0.1 && luminance(light.muted) < 0.3 && light.background === '#f5efe6', show(light))
+  check('a pick without a cover works too', problems(buildTheme(null, { accent: '#ff4d6d' })).length === 0 && buildTheme(null, { accent: '#ff4d6d' }).accent === '#ff4d6d')
+
+  check(
+    'saved picks are read back, and anything that is not a color is left out',
+    show(picksOf({ background: '#AABBCC', accent: 'red', text: 5, extra: '#112233' })) === show({ background: '#aabbcc' }) && show(picksOf(null)) === '{}' && show(picksOf('#aabbcc')) === '{}' && show(picksOf([])) === '{}',
+    show(picksOf({ background: '#AABBCC', accent: 'red', text: 5, extra: '#112233' })),
+  )
+  const variables = themeVariables(auto)
+  check('the page gets seven colors', Object.keys(variables).length === 7 && variables['--page'] === auto.background && variables['--ink'] === auto.text && variables['--on-accent'] === auto.onAccent, show(variables))
 }
 
 const failed = results.filter((passed) => !passed).length

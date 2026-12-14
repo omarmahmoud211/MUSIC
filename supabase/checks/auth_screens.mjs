@@ -34,10 +34,11 @@ try {
 let page
 // True once the app's home page is showing for the throwaway account.
 const atHome = (timeout = 25000) =>
-  page.waitFor(async () => (await page.path()) === '/' && (await page.text()).includes('@' + USERNAME), { timeout })
+  page.waitFor(async () => (await page.path()) === '/' && (await page.account()) === USERNAME, { timeout })
 // True once the login page is showing.
 const atLogin = () => page.waitFor(async () => (await page.path()) === '/login' && (await page.text()).includes('No account yet?'))
 const logOut = async () => {
+  await page.openAccount()
   await page.click('Log out')
   if (!(await atLogin())) throw new Error('Logging out did not lead to the login page. It shows: ' + (await page.text()))
 }
@@ -81,7 +82,7 @@ try {
 
   // Logging out.
   await page.goto('/')
-  await page.need('Log out')
+  await page.openAccount()
   await page.click('Log out')
   check('Log out returns to the login page', await atLogin(), await page.path())
 

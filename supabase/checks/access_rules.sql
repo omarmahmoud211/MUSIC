@@ -448,6 +448,107 @@ select 'its own songs, versions and credits went with it, and the shared song st
     (select count(*) from public.release_tracks where song_id = '00000000-0000-4000-c000-000000000001'));
 
 -- ---------------------------------------------------------------------------
+-- 3c. Publishing a release (step 1.6)
+-- ---------------------------------------------------------------------------
+-- A sixth release, a draft with nothing in it yet. It is deleted again at the
+-- end of this part.
+insert into public.releases (id, title) values ('00000000-0000-4000-b000-000000000006', '');
+
+select pg_temp.check_as(p.who || ' cannot ' || f.n, p.uid, f.s, 'ERROR 42501')
+from (values
+  ('friend', '00000000-0000-4000-a000-000000000002'::uuid),
+  ('account without profile', '00000000-0000-4000-a000-000000000004'::uuid),
+  ('visitor', null::uuid)
+) as p (who, uid),
+(values
+  ('publish a release', $$select public.publish_release('00000000-0000-4000-b000-000000000004')$$),
+  ('take a release back', $$select public.unpublish_release('00000000-0000-4000-b000-000000000001')$$)
+) as f (n, s);
+
+insert into check_results (name, expected, actual)
+select 'the refused calls changed nothing', 'live,draft',
+  (select string_agg(status::text, ',' order by id) from public.releases
+   where id in ('00000000-0000-4000-b000-000000000004', '00000000-0000-4000-b000-000000000001'));
+
+-- Step by step, the release gets what it needs.
+select pg_temp.check_as('admin cannot publish a release that does not exist', '00000000-0000-4000-a000-000000000001',
+  $$select public.publish_release('00000000-0000-4000-b000-0000000000ff')$$, 'ERROR P0001');
+select pg_temp.check_as('admin cannot publish a release without a title', '00000000-0000-4000-a000-000000000001',
+  $$select public.publish_release('00000000-0000-4000-b000-000000000006')$$, 'ERROR P0001');
+
+update public.releases set title = 'Publish test' where id = '00000000-0000-4000-b000-000000000006';
+select pg_temp.check_as('nor without a cover', '00000000-0000-4000-a000-000000000001',
+  $$select public.publish_release('00000000-0000-4000-b000-000000000006')$$, 'ERROR P0001');
+
+update public.releases
+set cover_path = 'releases/00000000-0000-4000-b000-000000000006/cover.jpg',
+    cover_blur_path = 'releases/00000000-0000-4000-b000-000000000006/cover_blur.jpg'
+where id = '00000000-0000-4000-b000-000000000006';
+insert into storage.objects (bucket_id, name) values
+  ('media', 'releases/00000000-0000-4000-b000-000000000006/cover.jpg');
+select pg_temp.check_as('nor while one of the two cover files is missing', '00000000-0000-4000-a000-000000000001',
+  $$select public.publish_release('00000000-0000-4000-b000-000000000006')$$, 'ERROR P0001');
+
+insert into storage.objects (bucket_id, name) values
+  ('media', 'releases/00000000-0000-4000-b000-000000000006/cover_blur.jpg');
+select pg_temp.check_as('nor without a track', '00000000-0000-4000-a000-000000000001',
+  $$select public.publish_release('00000000-0000-4000-b000-000000000006')$$, 'ERROR P0001');
+
+insert into public.release_tracks (release_id, song_id, position, is_hidden)
+values ('00000000-0000-4000-b000-000000000006', '00000000-0000-4000-c000-000000000004', 1, true);
+select pg_temp.check_as('nor when its only track is a hidden one', '00000000-0000-4000-a000-000000000001',
+  $$select public.publish_release('00000000-0000-4000-b000-000000000006')$$, 'ERROR P0001');
+select pg_temp.check_as('before it is published, a friend sees nothing of it', '00000000-0000-4000-a000-000000000002',
+  $$select count(*) from public.releases where id = '00000000-0000-4000-b000-000000000006'$$, '0');
+
+update public.release_tracks set is_hidden = false where release_id = '00000000-0000-4000-b000-000000000006';
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('with a title, a cover and a track, the admin publishes it, and it drops now',
+   $$select public.publish_release('00000000-0000-4000-b000-000000000006') = now()$$, 'true'),
+  ('it is live',
+   $$select status || ' ' || (release_at = now()) from public.releases where id = '00000000-0000-4000-b000-000000000006'$$, 'live true'),
+  ('publishing it again changes nothing',
+   $$select public.publish_release('00000000-0000-4000-b000-000000000006') = now()$$, 'true')
+) as t (n, s, e);
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000002', s, e)
+from (values
+  ('a friend now sees the release',
+   $$select count(*) from public.releases where id = '00000000-0000-4000-b000-000000000006'$$, '1'),
+  ('and its track',
+   $$select count(*) from public.release_tracks where release_id = '00000000-0000-4000-b000-000000000006'$$, '1'),
+  ('and may open its cover',
+   $$select count(*) from storage.objects where name = 'releases/00000000-0000-4000-b000-000000000006/cover.jpg'$$, '1')
+) as t (n, s, e);
+
+-- It came out two days ago, is taken back, and published again.
+update public.releases set release_at = now() - interval '2 days' where id = '00000000-0000-4000-b000-000000000006';
+select pg_temp.check_as(n, '00000000-0000-4000-a000-000000000001', s, e)
+from (values
+  ('admin takes it back',
+   $$select public.unpublish_release('00000000-0000-4000-b000-000000000006')$$, 'true'),
+  ('taking it back again changes nothing',
+   $$select public.unpublish_release('00000000-0000-4000-b000-000000000006')$$, 'false'),
+  ('taking back a release that does not exist changes nothing',
+   $$select public.unpublish_release('00000000-0000-4000-b000-0000000000ff')$$, 'false'),
+  ('it is a draft again and keeps its first drop time',
+   $$select status || ' ' || (release_at = now() - interval '2 days') from public.releases where id = '00000000-0000-4000-b000-000000000006'$$, 'draft true')
+) as t (n, s, e);
+select pg_temp.check_as('a friend has lost it', '00000000-0000-4000-a000-000000000002',
+  $$select (select count(*) from public.releases where id = '00000000-0000-4000-b000-000000000006') + (select count(*) from storage.objects where name like 'releases/00000000-0000-4000-b000-000000000006/%')$$, '0');
+select pg_temp.check_as('published again, it keeps its first drop time', '00000000-0000-4000-a000-000000000001',
+  $$select public.publish_release('00000000-0000-4000-b000-000000000006') = now() - interval '2 days'$$, 'true');
+
+-- A drop time in the future (step 1.9 will set those) becomes "now".
+update public.releases set status = 'draft', release_at = now() + interval '3 days' where id = '00000000-0000-4000-b000-000000000006';
+select pg_temp.check_as('publishing a draft with a later drop time makes it drop now', '00000000-0000-4000-a000-000000000001',
+  $$select public.publish_release('00000000-0000-4000-b000-000000000006') = now()$$, 'true');
+
+-- Its two fake files stay behind (file rows cannot be deleted with SQL); with
+-- the release gone, nobody but the admin can see them.
+delete from public.releases where id = '00000000-0000-4000-b000-000000000006';
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

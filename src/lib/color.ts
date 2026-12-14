@@ -4,6 +4,9 @@
 // distance apart look about equally different to the eye, which is not true of
 // plain red / green / blue numbers.
 
+// A cover gives this many colors (src/lib/palette.ts picks them).
+export const PALETTE_SIZE = 5
+
 export type Rgb = [red: number, green: number, blue: number] // each 0 to 255
 export type Lab = [lightness: number, a: number, b: number] // lightness runs from 0 (black) to 1 (white)
 

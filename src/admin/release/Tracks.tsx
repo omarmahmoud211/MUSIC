@@ -187,7 +187,7 @@ export default function Tracks() {
         hint="Credits for the whole release, like the cover artist or the studio. Credits for one song go on that song's own page."
       />
 
-      <StepLinks back={{ to: '..', label: 'Back' }} next={{ to: '/admin/releases', label: 'Done' }} />
+      <StepLinks back={{ to: '..', label: 'Back' }} next={{ to: '../look', label: 'Next: Look' }} />
     </div>
   )
 }

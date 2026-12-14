@@ -39,3 +39,10 @@ export function timeLeft(iso: string, now: number = Date.now()): string | null {
   if (hours < 48) return hours === 1 ? '1 hour' : `${hours} hours`
   return `${Math.round(hours / 24)} days`
 }
+
+const ownDateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+// For friends: a day as it is where they are. "14 Dec 2026"
+export function ownDate(iso: string): string {
+  return ownDateFormat.format(new Date(iso))
+}

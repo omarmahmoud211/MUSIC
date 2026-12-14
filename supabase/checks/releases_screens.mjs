@@ -89,7 +89,7 @@ try {
     await page.type('input[name="username"]', person.username)
     await page.type('input[name="password"]', person.password)
     await page.click('Log in')
-    const home = async () => (await page.path()) === '/' && (await page.text()).includes(`@${person.username}`)
+    const home = async () => (await page.path()) === '/' && (await page.account()) === person.username
     if (!(await page.waitFor(home, { timeout: 25000 }))) throw new Error(`Could not log in as ${person.username}. The page shows: ${await page.text()}`)
   }
   const fitsScreen = () => page.js('document.documentElement.scrollWidth <= window.innerWidth + 1')
@@ -138,12 +138,13 @@ try {
   await page.goto('/admin/releases')
   check('a friend who types the Releases address is refused', (await page.waitText('Admin only')) && !(await page.text()).includes('New release'), await page.text())
   await page.goto('/')
-  await page.need('Log out')
+  await page.openAccount()
   await page.click('Log out')
   await page.need('No account yet?')
 
   // The admin opens Releases from the menu.
   await logInOnScreen(admin)
+  await page.openAccount()
   await page.click('Open the admin panel')
   await page.need('Hi,')
   check('the dashboard has a Releases card', await page.waitFor(async () => /Releases\s+\d+\s/.test(await page.text())), await page.text())

@@ -10,6 +10,7 @@ import Join from './pages/Join.tsx'
 import Login from './pages/Login.tsx'
 import NetworkTest from './pages/NetworkTest.tsx'
 import NotFound from './pages/NotFound.tsx'
+import ReleasePage from './pages/ReleasePage.tsx'
 
 // The admin panel is downloaded only when the admin opens it.
 const AdminRoutes = lazyScreen(() => import('./admin/AdminRoutes.tsx'))
@@ -24,6 +25,15 @@ export default function App() {
           element={
             <RequireMember>
               <Home />
+            </RequireMember>
+          }
+        />
+
+        <Route
+          path="/release/:id"
+          element={
+            <RequireMember>
+              <ReleasePage />
             </RequireMember>
           }
         />

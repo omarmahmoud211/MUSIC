@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+// The round button at the top right of the listener screens.
+const ACCOUNT_BUTTON = 'header button[aria-haspopup="menu"]'
 
 const BROWSERS = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -276,6 +278,24 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
     // True when a visible button, link or label with exactly this text is on the page.
     has(label) {
       return js(`[...document.querySelectorAll('button, a, [role="button"], label')].some((item) => item.getClientRects().length > 0 && item.innerText.trim() === ${JSON.stringify(label)})`)
+    },
+    // The username the app is logged in as, read from the round account
+    // button at the top of the listener screens. Empty when it is not there.
+    account() {
+      return js(`(document.querySelector(${JSON.stringify(ACCOUNT_BUTTON)})?.getAttribute('aria-label') ?? '').match(/@([a-z0-9_]+)/)?.[1] ?? ''`)
+    },
+    // True once the home page is showing for this account.
+    atHomeAs(username, { timeout = 25000 } = {}) {
+      return waitFor(async () => (await page.path()) === '/' && (await page.account()) === username, { timeout })
+    },
+    // Opens the account menu, where Log out and the way into the admin panel are.
+    async openAccount() {
+      if (await page.has('Log out')) return
+      if (!(await waitFor(() => js(`Boolean(document.querySelector(${JSON.stringify(ACCOUNT_BUTTON)}))`)))) {
+        throw new Error(`The page has no account button. It shows: ${await text()}`)
+      }
+      await page.clickSelector(ACCOUNT_BUTTON)
+      await page.need('Log out')
     },
     // Saves a picture of the page when SHOTS_DIR is set.
     async shot(name) {

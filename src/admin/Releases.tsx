@@ -167,8 +167,8 @@ function ReleaseCard({
             <Chip tone={STATUS_TONES[release.status]}>{STATUS_LABELS[release.status]}</Chip>
           </p>
           <p className="text-sm text-neutral-400">
-            {typeLabel(release.type)} · {release.tracks === 0 ? 'no tracks yet' : plural(release.tracks, 'track', 'tracks')} · started{' '}
-            {cairoDate(release.created_at)}
+            {typeLabel(release.type)} · {release.tracks === 0 ? 'no tracks yet' : plural(release.tracks, 'track', 'tracks')} ·{' '}
+            {release.status !== 'draft' && release.release_at ? `out since ${cairoDate(release.release_at)}` : `started ${cairoDate(release.created_at)}`}
           </p>
         </div>
       </div>
@@ -192,7 +192,7 @@ function ReleaseCard({
           <Link to={address} className={quietButton}>
             Edit
           </Link>
-          {/* A published release has to be unpublished first (a later step adds that). */}
+          {/* A published release has to be taken back first (the Publish step does that). */}
           {release.status === 'draft' && (
             <button type="button" onClick={() => setAsking(true)} className={dangerButton}>
               Delete

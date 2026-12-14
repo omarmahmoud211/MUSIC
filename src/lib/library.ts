@@ -1,0 +1,128 @@
+import type { Credit } from './credits.ts'
+import { explain, NO_SERVER } from './errors.ts'
+import { themeOf, type Release, type ReleaseType } from './releaseInfo.ts'
+import { supabase } from './supabase.ts'
+import type { Theme } from './theme.ts'
+import { loadTracks, type Track } from './trackRead.ts'
+
+// What the listener screens (Home, the release page) read. The database
+// decides what each person gets: a friend receives only releases that are out
+// and that they are in the audience of.
+
+export interface LibraryRelease {
+  id: string
+  title: string
+  type: ReleaseType
+  // When it came out.
+  releaseAt: string
+  coverPath: string | null
+  theme: Theme
+  tracks: number
+}
+
+const RELEASE_FIELDS = 'id, title, type, status, release_at, cover_path, palette, theme, release_tracks(count)'
+
+interface ReleaseRow {
+  id: string
+  title: string
+  type: ReleaseType
+  release_at: string | null
+  cover_path: string | null
+  palette: Release['palette']
+  theme: Release['theme']
+  release_tracks: { count: number }[]
+}
+
+// The releases this browser tab has loaded, so that opening one from Home
+// shows its name, cover and colors at once instead of an empty page.
+const known = new Map<string, LibraryRelease>()
+
+export function knownRelease(id: string): LibraryRelease | null {
+  return known.get(id) ?? null
+}
+
+// Called when the person logs out, so the next one starts with nothing.
+export function forgetLibrary(): void {
+  known.clear()
+}
+
+function toLibrary(row: ReleaseRow): LibraryRelease {
+  const release: LibraryRelease = {
+    id: row.id,
+    title: row.title,
+    type: row.type,
+    releaseAt: row.release_at ?? '',
+    coverPath: row.cover_path,
+    theme: themeOf(row),
+    tracks: row.release_tracks[0]?.count ?? 0,
+  }
+  known.set(release.id, release)
+  return release
+}
+
+// Every release that is out, newest first.
+//
+// asAdmin: the admin may read every release, drafts and coming ones too. On
+// the listener screens he gets what friends get: only what is out.
+export async function loadLibrary(asAdmin: boolean): Promise<LibraryRelease[]> {
+  if (!supabase) throw new Error(NO_SERVER)
+  let query = supabase.from('releases').select(RELEASE_FIELDS)
+  if (asAdmin) query = query.neq('status', 'draft').lte('release_at', new Date().toISOString())
+  const { data, error } = await query.order('release_at', { ascending: false }).order('created_at', { ascending: false })
+  if (error) throw explain(error, 'load the releases')
+  return data.map(toLibrary)
+}
+
+// The credits of one song of a release.
+export interface SongCredits {
+  songId: string
+  title: string
+  credits: Credit[]
+}
+
+export interface ReleaseView {
+  release: LibraryRelease
+  tracks: Track[]
+  // Credits for the release as a whole, then song by song (songs without
+  // credits are left out).
+  credits: Credit[]
+  songCredits: SongCredits[]
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// One release with its tracks and credits, or null when there is none with
+// this id that this person may see.
+export async function loadReleaseView(id: string, asAdmin: boolean): Promise<ReleaseView | null> {
+  if (!supabase) throw new Error(NO_SERVER)
+  if (!UUID.test(id)) return null
+  let query = supabase.from('releases').select(RELEASE_FIELDS).eq('id', id)
+  if (asAdmin) query = query.neq('status', 'draft').lte('release_at', new Date().toISOString())
+  const [found, tracks] = await Promise.all([query.maybeSingle(), loadTracks(id, asAdmin)])
+  if (found.error) throw explain(found.error, 'load the release')
+  if (!found.data) {
+    known.delete(id)
+    return null
+  }
+
+  const songIds = tracks.map((track) => track.songId)
+  const owners = [`release_id.eq.${id}`, ...(songIds.length > 0 ? [`song_id.in.(${songIds.join(',')})`] : [])]
+  const { data, error } = await supabase.from('credits').select('*').or(owners.join(',')).order('position').order('id')
+  if (error) throw explain(error, 'load the credits')
+
+  return {
+    // Counted from the tracks themselves, which leaves out what is hidden.
+    release: { ...toLibrary(found.data), tracks: tracks.length },
+    tracks,
+    credits: data.filter((credit) => credit.release_id === id),
+    songCredits: tracks
+      .map((track) => ({ songId: track.songId, title: track.title, credits: data.filter((credit) => credit.song_id === track.songId) }))
+      .filter((song) => song.credits.length > 0),
+  }
+}
+
+// "5-track EP", "Single", "12-track album"
+export function describeRelease(type: ReleaseType, tracks: number): string {
+  if (type === 'single') return tracks > 1 ? `${tracks}-track single` : 'Single'
+  return `${tracks}-track ${type === 'ep' ? 'EP' : 'album'}`
+}

@@ -1,48 +1,28 @@
-import { isHex } from './color.ts'
 import type { PreparedCover } from './cover.ts'
-import type { Database } from './database.types.ts'
 import { explain, explainStorage, NO_SERVER } from './errors.ts'
 import { forgetMediaLink, listFiles, MEDIA_BUCKET, removeFiles } from './media.ts'
-import { PALETTE_SIZE } from './palette.ts'
+import type { Release } from './releaseInfo.ts'
 import { allSaved } from './saver.ts'
 import { supabase } from './supabase.ts'
+import { THEME_PICKS, type ThemePicks } from './theme.ts'
 import { songsOnlyOn } from './tracks.ts'
 
 // What the admin's Releases screens read and change. The database decides who
 // may do each of these: for anyone but the admin they return nothing or fail.
 
-export type Release = Database['public']['Tables']['releases']['Row']
-export type ReleaseType = Database['public']['Enums']['release_type']
-export type ReleaseStatus = Database['public']['Enums']['release_status']
+// The parts friends' screens use too live in releaseInfo.ts.
+export { paletteOf, RELEASE_TYPES, STATUS_LABELS, themeOf, typeLabel, type Release, type ReleaseStatus, type ReleaseType } from './releaseInfo.ts'
+
 // A release as the lists show it: with the number of its tracks.
 export type ReleaseSummary = Release & { tracks: number }
 
 export const TITLE_MAX = 100
-
-export const RELEASE_TYPES: { value: ReleaseType; label: string; hint: string }[] = [
-  { value: 'single', label: 'Single', hint: '1 track' },
-  { value: 'ep', label: 'EP', hint: '2 to 6 tracks' },
-  { value: 'album', label: 'Album', hint: '7 or more' },
-]
-
-export const STATUS_LABELS: Record<ReleaseStatus, string> = { draft: 'Draft', scheduled: 'Scheduled', live: 'Live' }
-
-export function typeLabel(type: ReleaseType): string {
-  return RELEASE_TYPES.find((entry) => entry.value === type)?.label ?? type
-}
 
 // Where a release's two cover files live in storage.
 export const coverPath = (id: string) => `releases/${id}/cover.jpg`
 export const coverBlurPath = (id: string) => `releases/${id}/cover_blur.jpg`
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-// The five cover colors of a release, or null when it has none (or they were
-// saved in a shape this app does not know).
-export function paletteOf(release: Pick<Release, 'palette'>): string[] | null {
-  const value = release.palette
-  return Array.isArray(value) && value.length === PALETTE_SIZE && value.every(isHex) ? (value as string[]) : null
-}
 
 // Every release, newest first. Friends get only the ones they may see; the admin gets all.
 export async function loadReleases(): Promise<ReleaseSummary[]> {
@@ -123,4 +103,43 @@ export async function deleteRelease(id: string): Promise<void> {
 
   const { error } = await supabase.rpc('delete_release', { p_release_id: id })
   if (error) throw explain(error, 'delete the release')
+}
+
+// Saves the admin's own color picks for a release. A color that is not picked
+// follows the cover.
+export async function saveLook(id: string, picks: ThemePicks): Promise<Release> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const theme: ThemePicks = {}
+  for (const key of THEME_PICKS) if (picks[key]) theme[key] = picks[key]
+  const { data, error } = await supabase
+    .from('releases')
+    .update({ theme: Object.keys(theme).length > 0 ? theme : null })
+    .eq('id', id)
+    .select()
+    .single()
+  if (error) throw explain(error, 'save the colors')
+  return data
+}
+
+// Puts a release out: friends see it from this moment. The database refuses
+// while the release has no title, no cover or no track.
+export async function publishRelease(id: string): Promise<Release> {
+  if (!supabase) throw new Error(NO_SERVER)
+  // A title typed a second ago must be there before the database looks.
+  await allSaved()
+  const { error } = await supabase.rpc('publish_release', { p_release_id: id })
+  if (error) throw explain(error, 'publish the release')
+  const release = await loadRelease(id)
+  if (!release) throw new Error('Could not publish the release. It no longer exists.')
+  return release
+}
+
+// Takes a release back: it is a draft again and friends lose it.
+export async function unpublishRelease(id: string): Promise<Release> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { error } = await supabase.rpc('unpublish_release', { p_release_id: id })
+  if (error) throw explain(error, 'take the release back')
+  const release = await loadRelease(id)
+  if (!release) throw new Error('Could not take the release back. It no longer exists.')
+  return release
 }

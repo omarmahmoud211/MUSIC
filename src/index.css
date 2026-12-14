@@ -1,5 +1,79 @@
 @import 'tailwindcss';
 
+/* The colors of the page a listener is on. A release page replaces them with
+   the colors of its cover (src/lib/theme.ts makes them, and makes sure the
+   words can be read). Declared as colors, so that going from one release to
+   another fades from one set to the next instead of jumping. */
+@property --page {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #141414;
+}
+@property --page-deep {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #0a0a0a;
+}
+@property --surface {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #1f1f1f;
+}
+@property --ink {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fafafa;
+}
+@property --muted {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #a3a3a3;
+}
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #34d399;
+}
+@property --on-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #000000;
+}
+
+/* The same colors again, for a browser that does not know @property yet
+   (there the colors change at once instead of fading). */
+:root {
+  --page: #141414;
+  --page-deep: #0a0a0a;
+  --surface: #1f1f1f;
+  --ink: #fafafa;
+  --muted: #a3a3a3;
+  --accent: #34d399;
+  --on-accent: #000000;
+}
+
+/* Names for them in class names: bg-page, text-ink, text-muted, bg-accent... */
+@theme inline {
+  --color-page: var(--page);
+  --color-page-deep: var(--page-deep);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+}
+
+html {
+  transition:
+    --page 400ms ease,
+    --page-deep 400ms ease,
+    --surface 400ms ease,
+    --ink 400ms ease,
+    --muted 400ms ease,
+    --accent 400ms ease,
+    --on-accent 400ms ease;
+}
+
 html,
 body,
 #root {
@@ -7,7 +81,7 @@ body,
 }
 
 body {
-  background-color: #0a0a0a;
+  background-color: var(--page-deep);
   color: #fafafa;
 }
 

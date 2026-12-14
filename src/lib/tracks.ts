@@ -3,21 +3,15 @@ import { explain, explainStorage, NO_SERVER } from './errors.ts'
 import { listFiles, MEDIA_BUCKET, removeFiles } from './media.ts'
 import { SONG_TITLE_MAX } from './songs.ts'
 import { supabase } from './supabase.ts'
+import type { Track } from './trackRead.ts'
 import { uploadLarge } from './upload.ts'
 
 // The tracks of a release, and the songs behind them. The database decides who
 // may do each of these: for anyone but the admin the changes fail, and reading
 // gives only the tracks that person may play.
 
-export interface Track {
-  songId: string
-  title: string
-  // Featured artists, shown in the title line.
-  features: string[]
-  // The mix friends hear. Empty only if that mix was deleted.
-  versionId: string | null
-  durationMs: number
-}
+// Reading tracks is in trackRead.ts, which friends' screens use too.
+export { loadSong, loadTracks, type Track } from './trackRead.ts'
 
 // Where the two files of one mix of a song live.
 export interface SongPlace {
@@ -31,47 +25,6 @@ export const analysisPath = (place: SongPlace) => `songs/${place.songId}/${place
 // A song's files never change once they are uploaded (a new mix gets a new
 // place), so a browser may keep its copy for a year.
 const KEEP_FOR_A_YEAR = '31536000'
-
-// One request brings each track with its song and the song's current mix.
-const SONG_FIELDS = 'id, title, features, version:song_versions!songs_current_version_fkey(id, duration_ms)'
-
-interface SongRow {
-  id: string
-  title: string
-  features: string[]
-  version: { id: string; duration_ms: number } | null
-}
-
-function toTrack(song: SongRow): Track {
-  return {
-    songId: song.id,
-    title: song.title,
-    features: song.features,
-    versionId: song.version?.id ?? null,
-    durationMs: song.version?.duration_ms ?? 0,
-  }
-}
-
-// The tracks of a release, in order.
-export async function loadTracks(releaseId: string): Promise<Track[]> {
-  if (!supabase) throw new Error(NO_SERVER)
-  const { data, error } = await supabase
-    .from('release_tracks')
-    .select(`position, song:songs!inner(${SONG_FIELDS})`)
-    .eq('release_id', releaseId)
-    .order('position')
-  if (error) throw explain(error, 'load the tracks')
-  return data.map((row) => toTrack(row.song))
-}
-
-// One song, or null when there is none with this id.
-export async function loadSong(songId: string): Promise<Track | null> {
-  if (!supabase) throw new Error(NO_SERVER)
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(songId)) return null
-  const { data, error } = await supabase.from('songs').select(SONG_FIELDS).eq('id', songId).maybeSingle()
-  if (error) throw explain(error, 'load the song')
-  return data && toTrack(data)
-}
 
 export type SongChanges = Partial<Pick<Track, 'title' | 'features'>>
 

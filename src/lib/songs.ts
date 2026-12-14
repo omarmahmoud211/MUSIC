@@ -91,3 +91,15 @@ export function moved<T>(list: readonly T[], from: number, to: number): T[] {
   next.splice(Math.min(Math.max(to, 0), next.length), 0, item)
   return next
 }
+
+// Credits as the release page lists them: one line per role, with every name
+// that has it, in the order the roles first appear. "Producer: A, B".
+export function creditLines(credits: readonly { role: string; name: string }[]): { role: string; names: string[] }[] {
+  const lines: { role: string; names: string[] }[] = []
+  for (const credit of credits) {
+    const line = lines.find((known) => known.role.toLowerCase() === credit.role.toLowerCase())
+    if (!line) lines.push({ role: credit.role, names: [credit.name] })
+    else if (!line.names.includes(credit.name)) line.names.push(credit.name)
+  }
+  return lines
+}

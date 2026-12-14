@@ -39,14 +39,14 @@ const logIn = async (person) => {
   await page.type('input[name="username"]', person.username)
   await page.type('input[name="password"]', person.password)
   await page.click('Log in')
-  const home = async () => (await page.path()) === '/' && (await page.text()).includes(`@${person.username}`)
+  const home = async () => (await page.path()) === '/' && (await page.account()) === person.username
   if (!(await page.waitFor(home, { timeout: 25000 }))) {
     throw new Error(`Could not log in as ${person.username}. The page shows: ${await page.text()}`)
   }
 }
 const logOut = async () => {
   await page.goto('/')
-  await page.need('Log out')
+  await page.openAccount()
   await page.click('Log out')
   await page.need('No account yet?')
 }
@@ -80,7 +80,8 @@ try {
 
   // A friend has no way in.
   await logIn(friend)
-  check('a friend sees no admin button on the home page', !(await page.has('Open the admin panel')), await page.text())
+  await page.openAccount()
+  check('a friend has no admin button in the account menu', !(await page.has('Open the admin panel')), await page.text())
   await page.goto('/admin/friends')
   check('a friend who types the admin address is refused', await page.waitText('Admin only'), await page.text())
   check('and sees nothing from the Friends screen', !(await page.text()).includes('Invite a friend'), await page.text())
@@ -88,6 +89,7 @@ try {
 
   // The admin gets in.
   await logIn(admin)
+  await page.openAccount()
   await page.click('Open the admin panel')
   check('the admin button opens the dashboard', (await page.waitText('Hi,')) && (await page.path()) === '/admin', await page.path())
   const friendCount = count(`select count(*) as n from public.profiles where role <> 'admin';`)
@@ -110,7 +112,9 @@ try {
   const shownLink = await linkIn(linkName)
   check('the link is a full address with a 32-character code', shownLink.startsWith(`${baseUrl.replace(/\/+$/, '')}/join/`) && /^[0-9a-f]{32}$/.test(codeOf(shownLink)), shownLink)
   const hours = Number(sql(`select extract(epoch from (expires_at - now())) / 3600 as n from public.invites where code = '${codeOf(shownLink)}';`)[0]?.n)
-  check('it was saved to last 1 day', hours > 23.9 && hours <= 24, `${hours} hours`)
+  // The app counts the day from this computer's clock and the answer here is
+  // measured with the server's, so the two may be some seconds apart.
+  check('it was saved to last 1 day', hours > 23.9 && hours < 24.1, `${hours} hours`)
   await page.click('Copy link', { within: LINK_CARDS, containing: linkName })
   const copied = await page.waitFor(async () => (await page.js('navigator.clipboard.readText().catch(() => "")')) === shownLink, { timeout: 5000 })
   check('Copy link puts the link on the clipboard', copied && (await hasCard(LINK_CARDS, 'Copied')), await page.js('navigator.clipboard.readText().catch((error) => String(error))'))
