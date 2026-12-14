@@ -142,3 +142,21 @@ export function LyricsIcon({ size }: Props) {
     </Lines>
   )
 }
+
+// Four corners pointing outward: make it fill the screen.
+export function ExpandIcon({ size }: Props) {
+  return (
+    <Lines size={size}>
+      <path d="M4.500 9.500v-5h5M19.500 9.500v-5h-5M4.500 14.500v5h5M19.500 14.500v5h-5" />
+    </Lines>
+  )
+}
+
+// Four corners pointing inward: back to the normal screen.
+export function CollapseIcon({ size }: Props) {
+  return (
+    <Lines size={size}>
+      <path d="M9.500 4.500v5h-5M14.500 4.500v5h5M9.500 19.500v-5h-5M14.500 19.500v-5h5" />
+    </Lines>
+  )
+}

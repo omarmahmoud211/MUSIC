@@ -15,7 +15,9 @@ const HANDS_OFF_MS = 4000
 // Every line reads from its own side (Arabic from the right, English from the
 // left) and moves as a whole: letters are never animated one by one, which
 // would break Arabic's joined letters.
-export default function LyricsView({ lines }: { lines: LyricLine[] }) {
+//
+// `big` is for immersive mode: the same words, sized for a laptop across a room.
+export default function LyricsView({ lines, big = false }: { lines: LyricLine[]; big?: boolean }) {
   const synced = isSynced(lines)
   const moving = usePlayer((state) => state.status === 'playing' || state.status === 'loading')
   const jumps = usePlayer((state) => state.jumps)
@@ -57,6 +59,7 @@ export default function LyricsView({ lines }: { lines: LyricLine[] }) {
         role="group"
         aria-label="Lyrics"
         data-synced={synced}
+        data-big={big ? '' : undefined}
         onWheel={handsOff}
         onTouchMove={handsOff}
         className="relative h-full overflow-y-auto overscroll-contain [scrollbar-width:none] [mask-image:linear-gradient(to_bottom,transparent,black_14%,black_82%,transparent)]"
@@ -67,7 +70,7 @@ export default function LyricsView({ lines }: { lines: LyricLine[] }) {
           const side = directionOf(line.text) === 'rtl' ? 'origin-right' : 'origin-left'
           if (!synced) {
             return (
-              <p key={index} dir="auto" className="py-1.5 text-xl leading-snug font-semibold text-ink/90">
+              <p key={index} dir="auto" className={`leading-snug font-semibold text-ink/90 ${big ? 'py-2.5 text-[clamp(1.5rem,2.6vw,2.4rem)]' : 'py-1.5 text-xl'}`}>
                 {line.text}
               </p>
             )
@@ -86,7 +89,7 @@ export default function LyricsView({ lines }: { lines: LyricLine[] }) {
                 player.seek(line.t)
                 player.play()
               }}
-              className={`block w-full py-2 text-start text-[1.65rem] leading-tight font-bold transition-[opacity,scale] duration-500 ease-out motion-reduce:transition-none ${side} ${
+              className={`block w-full text-start leading-tight font-bold ${big ? 'py-3.5 text-[clamp(1.9rem,3.7vw,3.4rem)]' : 'py-2 text-[1.65rem]'} transition-[opacity,scale] duration-500 ease-out motion-reduce:transition-none ${side} ${
                 on ? 'scale-[1.05] opacity-100 motion-reduce:scale-100' : index < current ? 'opacity-30' : 'opacity-55'
               }`}
             >

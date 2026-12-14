@@ -18,18 +18,21 @@ export interface Track {
   audioPath: string | null
   // Where its analysis file lives: the waveform and what the visualizers move to.
   analysisPath: string | null
+  // The song's loop video, when it has one.
+  loopVideoPath: string | null
   // The visualizer the admin picked for the song, or "auto".
   visualizer: VisualizerSetting
 }
 
 // One request brings each track with its song and the song's current mix.
-const SONG_FIELDS = 'id, title, features, visualizer_style, version:song_versions!songs_current_version_fkey(id, duration_ms, audio_path, analysis_path)'
+const SONG_FIELDS = 'id, title, features, visualizer_style, loop_video_path, version:song_versions!songs_current_version_fkey(id, duration_ms, audio_path, analysis_path)'
 
 interface SongRow {
   id: string
   title: string
   features: string[]
   visualizer_style: string
+  loop_video_path: string | null
   version: { id: string; duration_ms: number; audio_path: string; analysis_path: string | null } | null
 }
 
@@ -42,6 +45,7 @@ function toTrack(song: SongRow): Track {
     durationMs: song.version?.duration_ms ?? 0,
     audioPath: song.version?.audio_path ?? null,
     analysisPath: song.version?.analysis_path ?? null,
+    loopVideoPath: song.loop_video_path,
     visualizer: isSetting(song.visualizer_style) ? song.visualizer_style : 'auto',
   }
 }

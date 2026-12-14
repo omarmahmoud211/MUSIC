@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens, the rules, the stats, the drop-off map, the shuffle lock, the waveform and the visualizers. No server is contacted
+// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens, the rules, the stats, the drop-off map, the shuffle lock, the waveform, the visualizers and loop videos. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -64,6 +64,7 @@ import { barShare, finishRate, listenedFor, peopleOf, pilesBy, rateText, timeAgo
 import { clockAt, dropoffSummary, filled, hundred, outline, partAt, sideNumbers, stopsOf, stretches, worstStop } from '../../src/lib/dropoff.ts'
 import { createListens, SEND_TRIES } from '../../src/player/listens.ts'
 import { createLocks } from '../../src/player/locks.ts'
+import { formatSize, LOOP_MAX_BYTES, LOOP_MAX_SECONDS, LOOP_SLACK_SECONDS, loopFacts, loopFileProblem, loopLengthProblem, loopPath, looksLikeMp4 } from '../../src/lib/loopVideo.ts'
 import { barCount, barLeft, WAVE_BAR, WAVE_FLOOR, WAVE_GAP, waveBars } from '../../src/lib/waveform.ts'
 import { autoStyle, bassOf, DRIFT_FAST, DRIFT_SLOW, energyOf, follow, frameCount, highsOf, isSetting, levelsAt, loudestStart, makeParticles, midsOf, seeded, stepParticles, styleFor, styleLabel, visualizerColors, VISUALIZER_STYLES } from '../../src/lib/visualizer.ts'
 import { lockChoiceOf, lockHint, lockLabel, lockShare, locksShuffle, progressOf, shuffleLockOf } from '../../src/lib/progressInfo.ts'
@@ -1842,6 +1843,32 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   const before = show(still)
   stepParticles(still, 0, 1)
   check('no time passing moves nothing', show(still) === before)
+}
+
+// ---------------------------------------------------------------------------
+// Loop videos (step 3.2): the rules a file has to meet, and where it is kept.
+{
+  const MB = 1024 * 1024
+  const file = (name, type, size) => ({ name, type, size })
+  check('an MP4 of a few megabytes is fine', loopFileProblem(file('clip.mp4', 'video/mp4', 3 * MB)) === null)
+  check('exactly 8 MB is still fine', loopFileProblem(file('clip.mp4', 'video/mp4', LOOP_MAX_BYTES)) === null && LOOP_MAX_BYTES === 8 * MB)
+  check('one byte more is too big, and the words never say "8.0 MB"', (loopFileProblem(file('clip.mp4', 'video/mp4', LOOP_MAX_BYTES + 1)) ?? '').startsWith('This video is 8.1 MB. A loop video can be 8 MB at most'), loopFileProblem(file('clip.mp4', 'video/mp4', LOOP_MAX_BYTES + 1)))
+  check('a big one says how big it is', (loopFileProblem(file('clip.mp4', 'video/mp4', 23.44 * MB)) ?? '').startsWith('This video is 23.5 MB.'))
+  check('another kind of video is refused, and so is a picture', [file('clip.webm', 'video/webm', MB), file('clip.mov', 'video/quicktime', MB), file('cover.png', 'image/png', MB), file('song.mp3', 'audio/mpeg', MB)].every((one) => (loopFileProblem(one) ?? '').startsWith('A loop video has to be an MP4 file.')))
+  check('a file the computer has no kind for goes by its name', loopFileProblem(file('CLIP.MP4', '', MB)) === null && loopFileProblem(file('clip.m4v', '', MB)) === null && loopFileProblem(file('clip.mov', '', MB)) !== null && loopFileProblem(file('clip', '', MB)) !== null)
+  check('an empty file is refused', loopFileProblem(file('clip.mp4', 'video/mp4', 0)) === 'This file is empty.')
+
+  const start = (text) => Uint8Array.from([0, 0, 0, 24, ...[...text].map((letter) => letter.charCodeAt(0))])
+  check('an MP4 says so near its start', looksLikeMp4(start('ftypisom')) && looksLikeMp4(start('ftypmp42')))
+  check('anything else does not', !looksLikeMp4(start('RIFFxxxx')) && !looksLikeMp4(Uint8Array.from([0, 0, 0, 24, 102, 116, 121])) && !looksLikeMp4(new Uint8Array(0)) && !looksLikeMp4(Uint8Array.from([...'not a video'].map((letter) => letter.charCodeAt(0)))))
+
+  check('up to ten seconds is fine, and a hair over still counts as ten', loopLengthProblem(2) === null && loopLengthProblem(10) === null && loopLengthProblem(LOOP_MAX_SECONDS + LOOP_SLACK_SECONDS) === null && LOOP_MAX_SECONDS === 10)
+  check('longer is refused, with its length', (loopLengthProblem(10.3) ?? '').startsWith('This video is 10.3 seconds long. A loop video can be 10 seconds at most') && (loopLengthProblem(11.6) ?? '').startsWith('This video is 11.6 seconds long.'))
+  check('a length that says nothing is refused too', [0, -1, Number.NaN, Number.POSITIVE_INFINITY].every((seconds) => (loopLengthProblem(seconds) ?? '').startsWith('This video could not be read.')))
+
+  check('a loop video lives in the folder of its song, under a new name every time', loopPath('abc', '1a2b3c4d') === 'songs/abc/loop-1a2b3c4d.mp4' && loopPath('abc', 'x') !== loopPath('abc', 'y'))
+  check('sizes read in megabytes, small ones in kilobytes', formatSize(3.44 * MB) === '3.4 MB' && formatSize(MB) === '1.0 MB' && formatSize(640 * 1024) === '640 KB' && formatSize(63475) === '62 KB' && formatSize(10) === '1 KB')
+  check('what is known about a clip is said in one line', loopFacts(2, 63475) === '2.0 seconds, 62 KB' && loopFacts(9.96, 7.5 * MB) === '10.0 seconds, 7.5 MB')
 }
 
 const failed = results.filter((passed) => !passed).length

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import Cover from '../../components/Cover.tsx'
-import { ChevronDownIcon, CreditsIcon, LockIcon, LyricsIcon, NextIcon, PreviousIcon, QueueIcon, RepeatIcon, ShuffleIcon } from '../../components/icons.tsx'
+import { ChevronDownIcon, CreditsIcon, ExpandIcon, LockIcon, LyricsIcon, NextIcon, PreviousIcon, QueueIcon, RepeatIcon, ShuffleIcon } from '../../components/icons.tsx'
 import { useMediaLinks } from '../../components/useMediaLinks.ts'
 import type { Credit } from '../../lib/credits.ts'
 import { messageOf } from '../../lib/errors.ts'
@@ -9,22 +9,23 @@ import { loadPlayingCredits } from '../../lib/library.ts'
 import { lockHint, lockLabel } from '../../lib/progressInfo.ts'
 import { creditLines, formatDuration } from '../../lib/songs.ts'
 import { themeVariables } from '../../lib/theme.ts'
-import { styleFor, visualizerColors } from '../../lib/visualizer.ts'
 import { player, useCurrentTrack, usePlayer, useProgress } from '../app.ts'
 import type { PlayerTrack } from '../player.ts'
 import type { Repeat } from '../queue.ts'
+import Backdrop from './Backdrop.tsx'
+import Immersive from './Immersive.tsx'
 import LyricsView from './LyricsView.tsx'
 import { useAnalysis } from './useAnalysis.ts'
+import { useLoopVideo } from './useLoopVideo.ts'
 import { useLyrics } from './useLyrics.ts'
-import { useReducedMotion } from './useReducedMotion.ts'
-import Visualizer from './Visualizer.tsx'
 import { PlayGlyph, PlayingBars, TitleLine } from './parts.tsx'
 import SeekBar from './SeekBar.tsx'
 import Sheet from './Sheet.tsx'
 
-// The Now Playing screen: the cover over a slow drift of the release's
-// colors, the title, the time bar and the controls. It covers the whole
-// screen and comes up from the mini player.
+// The Now Playing screen: the cover, the title, the time bar and the controls
+// over a backdrop (the song's loop video, else its visualizer, else a slow
+// drift of the release's colors). It covers the whole screen and comes up
+// from the mini player. Immersive mode is this same screen with another front.
 
 const REPEAT_WORDS: Record<Repeat, string> = { off: 'Repeat is off', all: 'Repeating all songs', one: 'Repeating this song' }
 
@@ -57,12 +58,17 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
   // backdrop its visualizer. A device that asks for less motion gets the
   // waveform and a backdrop that stands still.
   const analysis = useAnalysis(track?.versionId, track?.analysisPath)
-  const calm = useReducedMotion()
-  const jumps = usePlayer((state) => state.jumps)
-  const theme = track?.theme
-  const palette = track?.palette
-  const colors = useMemo(() => (theme ? visualizerColors(theme, palette ?? null) : []), [theme, palette])
-  const style = track && analysis && !calm ? styleFor(track.visualizer, analysis) : null
+  // A song with a loop video shows the video in the cover's place, and the
+  // cover small beside the title.
+  const loop = useLoopVideo(track?.loopVideo)
+  const screen = useRef<HTMLDivElement>(null)
+  const immersiveButton = useRef<HTMLButtonElement>(null)
+  const [immersive, setImmersive] = useState(false)
+  const leaveImmersive = useCallback(() => {
+    setImmersive(false)
+    // Back to the button that opened it, once it is on the page again.
+    requestAnimationFrame(() => immersiveButton.current?.focus({ preventScroll: true }))
+  }, [])
 
   // The page under it stays where it is, and Escape closes the screen.
   useEffect(() => {
@@ -85,166 +91,186 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
   const toggle = 'react flex h-11 w-11 items-center justify-center rounded-full'
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Now playing" style={themeVariables(track.theme)} className="rise fixed inset-0 z-40 overflow-clip bg-page-deep text-ink">
-      {/* The release's colors, drifting slowly. Under a visualizer they keep still. */}
-      <div
-        aria-hidden="true"
-        className={`${style ? '' : 'drift'} pointer-events-none absolute -inset-[25%]`}
-        style={{
-          background:
-            'radial-gradient(58% 48% at 30% 22%, var(--page), transparent 72%), radial-gradient(46% 42% at 78% 78%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 70%), radial-gradient(40% 36% at 74% 12%, var(--surface), transparent 70%)',
-        }}
-      />
-      {/* The visualizer is the backdrop: behind the cover, the words and the buttons. */}
-      {style && analysis && (
-        <Visualizer
-          key={track.versionId}
-          analysis={analysis}
-          style={style}
-          colors={colors}
-          time={() => player.position().time}
-          running={status === 'playing'}
-          again={jumps}
-          className="fade-in absolute inset-0 h-full w-full"
+    <div ref={screen} role="dialog" aria-modal="true" aria-label="Now playing" style={themeVariables(track.theme)} className="rise fixed inset-0 z-40 overflow-clip bg-page-deep text-ink">
+      {/* Behind the cover, the words and the buttons. Darker when words are read on a video. */}
+      <Backdrop track={track} analysis={analysis} loop={loop} dim={immersive ? lyrics.length > 0 : showLyrics} side={!immersive} />
+
+      {immersive && (
+        <Immersive
+          track={track}
+          lyrics={lyrics}
+          peaks={analysis?.peaks ?? null}
+          coverSrc={track.coverPath ? covers.get(track.coverPath) : undefined}
+          videoOn={loop.wanted}
+          screen={screen}
+          onLeave={leaveImmersive}
         />
       )}
 
-      <div className="relative mx-auto flex h-full w-full max-w-md flex-col px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] md:max-w-4xl md:px-10">
-        <header className="flex items-center gap-3">
-          <button ref={closeButton} type="button" onClick={onClose} aria-label="Close the player" className="react glass flex h-10 w-10 shrink-0 items-center justify-center rounded-full">
-            <ChevronDownIcon size={22} />
-          </button>
-          <p className="min-w-0 flex-1 text-center text-sm leading-tight">
-            <span className="block text-muted">Playing from</span>
-            <Link to={`/release/${track.releaseId}`} replace className="block truncate font-semibold underline-offset-4 hover:underline" dir="auto">
-              {track.releaseTitle}
-            </Link>
-          </p>
-          <span className="w-10 shrink-0" />
-        </header>
+      {!immersive && (
+        <div className="relative mx-auto flex h-full w-full max-w-md flex-col px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] md:max-w-4xl md:px-10">
+          <header className="flex items-center gap-3">
+            <button ref={closeButton} type="button" onClick={onClose} aria-label="Close the player" className="react glass flex h-10 w-10 shrink-0 items-center justify-center rounded-full">
+              <ChevronDownIcon size={22} />
+            </button>
+            <p className="min-w-0 flex-1 text-center text-sm leading-tight">
+              <span className="block text-muted">Playing from</span>
+              <Link to={`/release/${track.releaseId}`} replace className="block truncate font-semibold underline-offset-4 hover:underline" dir="auto">
+                {track.releaseTitle}
+              </Link>
+            </p>
+            {/* Immersive mode is made for laptops; a phone keeps the room. */}
+            <span className="w-10 shrink-0 md:hidden" />
+            <button
+              ref={immersiveButton}
+              type="button"
+              onClick={() => {
+                setPanel(null)
+                setImmersive(true)
+              }}
+              aria-label="Immersive mode"
+              className="react glass hidden h-10 w-10 shrink-0 items-center justify-center rounded-full md:flex"
+            >
+              <ExpandIcon size={20} />
+            </button>
+          </header>
 
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row md:items-center md:gap-14">
-          {/* The cover steps back a little while the music is paused. */}
-          {/* The cover is a square as big as the room it has, whichever of width and height is shorter. */}
-          <div className="my-5 flex min-h-0 flex-1 items-center justify-center [container-type:size] md:my-10 md:h-full">
-            {showLyrics ? (
-              <LyricsView key={track.versionId} lines={lyrics} />
-            ) : (
-              <div
-                style={{ width: 'min(100cqw, 100cqh, 26rem)' }}
-                className={`aspect-square transition-transform duration-500 ease-[cubic-bezier(0.2,0.9,0.3,1.3)] motion-reduce:transition-none ${busy ? 'scale-100' : 'scale-[0.86]'}`}
-              >
-                <Cover
-                  src={track.coverPath ? covers.get(track.coverPath) : undefined}
-                  alt={`The cover of ${track.releaseTitle}`}
-                  eager
-                  className="h-full w-full rounded-2xl shadow-[0_30px_70px_-20px_rgb(0_0_0/0.75)]"
-                />
+          <div className="flex min-h-0 flex-1 flex-col md:flex-row md:items-center md:gap-14">
+            {/* The cover steps back a little while the music is paused. */}
+            {/* The cover is a square as big as the room it has, whichever of width and height is shorter. */}
+            <div className="my-5 flex min-h-0 flex-1 items-center justify-center [container-type:size] md:my-10 md:h-full">
+              {showLyrics ? (
+                <LyricsView key={track.versionId} lines={lyrics} />
+              ) : loop.wanted ? (
+                // The video is the picture here: nothing stands in front of it.
+                <div data-cover="away" />
+              ) : (
+                <div
+                  style={{ width: 'min(100cqw, 100cqh, 26rem)' }}
+                  className={`aspect-square transition-transform duration-500 ease-[cubic-bezier(0.2,0.9,0.3,1.3)] motion-reduce:transition-none ${busy ? 'scale-100' : 'scale-[0.86]'}`}
+                >
+                  <Cover
+                    src={track.coverPath ? covers.get(track.coverPath) : undefined}
+                    alt={`The cover of ${track.releaseTitle}`}
+                    eager
+                    className="h-full w-full rounded-2xl shadow-[0_30px_70px_-20px_rgb(0_0_0/0.75)]"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-5 md:w-[22rem] md:shrink-0">
+              <div className="flex min-w-0 items-center gap-3">
+                {loop.wanted && (
+                  <Cover
+                    src={track.coverPath ? covers.get(track.coverPath) : undefined}
+                    alt={`The cover of ${track.releaseTitle}`}
+                    eager
+                    className="h-14 w-14 shrink-0 rounded-xl shadow-[0_10px_24px_-8px_rgb(0_0_0/0.7)]"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <h1 className="truncate text-2xl font-bold tracking-tight" dir="auto">
+                    {track.title}
+                  </h1>
+                  <p className="truncate text-lg text-muted" dir="auto">
+                    {track.features.length > 0 ? `feat. ${track.features.join(', ')}` : track.releaseTitle}
+                  </p>
+                  {status === 'failed' && message && (
+                    <p role="alert" className="mt-2 text-sm">
+                      {message}
+                    </p>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
 
-          <div className="flex flex-col gap-5 md:w-[22rem] md:shrink-0">
-            <div className="min-w-0">
-              <h1 className="truncate text-2xl font-bold tracking-tight" dir="auto">
-                {track.title}
-              </h1>
-              <p className="truncate text-lg text-muted" dir="auto">
-                {track.features.length > 0 ? `feat. ${track.features.join(', ')}` : track.releaseTitle}
-              </p>
-              {status === 'failed' && message && (
-                <p role="alert" className="mt-2 text-sm">
-                  {message}
+              <SeekBar peaks={analysis?.peaks ?? null} />
+
+              <div className="flex items-center justify-between">
+                {shuffleLocked ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLockPresses((count) => count + 1)
+                      setLockNote(true)
+                    }}
+                    aria-label={progress ? `Shuffle is locked: ${lockLabel(progress)}` : 'Shuffle is locked'}
+                    data-shuffle="locked"
+                    className={`${toggle} text-muted`}
+                  >
+                    {/* The shuffle arrows, dimmed, with a small padlock on their corner. */}
+                    <span className="react-lift relative flex">
+                      <span className="flex opacity-45">
+                        <ShuffleIcon size={20} />
+                      </span>
+                      <span className="absolute -right-2.5 -bottom-2 flex text-ink">
+                        <LockIcon size={13} rattle={lockPresses} />
+                      </span>
+                    </span>
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => player.toggleShuffle()} aria-label="Shuffle" aria-pressed={shuffle} data-shuffle="open" className={`${toggle} ${shuffle ? 'glass text-accent' : 'text-muted'}`}>
+                    <ShuffleIcon size={20} />
+                  </button>
+                )}
+                <button type="button" onClick={() => player.previous()} aria-label="Previous song" className="react flex h-14 w-14 items-center justify-center rounded-full">
+                  <PreviousIcon size={34} />
+                </button>
+                <button type="button" onClick={() => player.toggle()} aria-label={busy ? 'Pause' : 'Play'} className="react metal flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full">
+                  <PlayGlyph status={status} size={34} />
+                </button>
+                <button type="button" onClick={() => player.next()} aria-label="Next song" className="react flex h-14 w-14 items-center justify-center rounded-full">
+                  <NextIcon size={34} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => player.cycleRepeat()}
+                  aria-label={`${REPEAT_WORDS[repeat]}. Change`}
+                  data-repeat={repeat}
+                  className={`${toggle} ${repeat === 'off' ? 'text-muted' : 'glass text-accent'}`}
+                >
+                  <RepeatIcon size={20} one={repeat === 'one'} />
+                </button>
+              </div>
+
+              {lockNote && shuffleLocked && (
+                <p role="status" data-lock-hint="" className="fade-in text-center text-sm text-muted">
+                  {progress ? `${lockLabel(progress)}. ${lockHint(progress)}` : 'Shuffle opens once you have heard every track in full.'}
                 </p>
               )}
-            </div>
 
-            <SeekBar peaks={analysis?.peaks ?? null} />
-
-            <div className="flex items-center justify-between">
-              {shuffleLocked ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLockPresses((count) => count + 1)
-                    setLockNote(true)
-                  }}
-                  aria-label={progress ? `Shuffle is locked: ${lockLabel(progress)}` : 'Shuffle is locked'}
-                  data-shuffle="locked"
-                  className={`${toggle} text-muted`}
-                >
-                  {/* The shuffle arrows, dimmed, with a small padlock on their corner. */}
-                  <span className="react-lift relative flex">
-                    <span className="flex opacity-45">
-                      <ShuffleIcon size={20} />
-                    </span>
-                    <span className="absolute -right-2.5 -bottom-2 flex text-ink">
-                      <LockIcon size={13} rattle={lockPresses} />
-                    </span>
-                  </span>
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <button type="button" onClick={() => setPanel('credits')} className="react glass flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-medium">
+                  <CreditsIcon size={18} />
+                  Credits
                 </button>
-              ) : (
-                <button type="button" onClick={() => player.toggleShuffle()} aria-label="Shuffle" aria-pressed={shuffle} data-shuffle="open" className={`${toggle} ${shuffle ? 'glass text-accent' : 'text-muted'}`}>
-                  <ShuffleIcon size={20} />
+                {lyrics.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setWantLyrics((now) => !now)}
+                    aria-pressed={showLyrics}
+                    className={`react glass flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-medium ${showLyrics ? 'text-accent' : ''}`}
+                  >
+                    <LyricsIcon size={18} />
+                    Lyrics
+                  </button>
+                )}
+                <button type="button" onClick={() => setPanel('queue')} className="react glass flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-medium">
+                  <QueueIcon size={18} />
+                  Up next
                 </button>
-              )}
-              <button type="button" onClick={() => player.previous()} aria-label="Previous song" className="react flex h-14 w-14 items-center justify-center rounded-full">
-                <PreviousIcon size={34} />
-              </button>
-              <button type="button" onClick={() => player.toggle()} aria-label={busy ? 'Pause' : 'Play'} className="react metal flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full">
-                <PlayGlyph status={status} size={34} />
-              </button>
-              <button type="button" onClick={() => player.next()} aria-label="Next song" className="react flex h-14 w-14 items-center justify-center rounded-full">
-                <NextIcon size={34} />
-              </button>
-              <button
-                type="button"
-                onClick={() => player.cycleRepeat()}
-                aria-label={`${REPEAT_WORDS[repeat]}. Change`}
-                data-repeat={repeat}
-                className={`${toggle} ${repeat === 'off' ? 'text-muted' : 'glass text-accent'}`}
-              >
-                <RepeatIcon size={20} one={repeat === 'one'} />
-              </button>
-            </div>
-
-            {lockNote && shuffleLocked && (
-              <p role="status" data-lock-hint="" className="fade-in text-center text-sm text-muted">
-                {progress ? `${lockLabel(progress)}. ${lockHint(progress)}` : 'Shuffle opens once you have heard every track in full.'}
-              </p>
-            )}
-
-            <div className="flex items-center justify-center gap-2 pt-1">
-              <button type="button" onClick={() => setPanel('credits')} className="react glass flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-medium">
-                <CreditsIcon size={18} />
-                Credits
-              </button>
-              {lyrics.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setWantLyrics((now) => !now)}
-                  aria-pressed={showLyrics}
-                  className={`react glass flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-medium ${showLyrics ? 'text-accent' : ''}`}
-                >
-                  <LyricsIcon size={18} />
-                  Lyrics
-                </button>
-              )}
-              <button type="button" onClick={() => setPanel('queue')} className="react glass flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-sm font-medium">
-                <QueueIcon size={18} />
-                Up next
-              </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {panel === 'queue' && (
+      {panel === 'queue' && !immersive && (
         <Sheet title="Up next" onClose={() => setPanel(null)}>
           <QueueList />
         </Sheet>
       )}
-      {panel === 'credits' && (
+      {panel === 'credits' && !immersive && (
         <Sheet title="Credits" onClose={() => setPanel(null)}>
           <CreditsOf key={track.songId} track={track} />
         </Sheet>

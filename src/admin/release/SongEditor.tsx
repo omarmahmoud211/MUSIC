@@ -8,12 +8,13 @@ import type { Track } from '../../lib/tracks.ts'
 import { card, SaveNote, StepLinks } from '../parts.tsx'
 import { CreditsEditor } from './Credits.tsx'
 import SongLook from './SongLook.tsx'
+import SongLoop from './SongLoop.tsx'
 import TrackOfRoute, { BackLink } from './TrackOfRoute.tsx'
 import { useSongFields } from './useSongFields.ts'
 
 // The page of one song of a release: its title, its featured artists, its
-// lyrics, its look (the visualizer) and its credits. Later steps add the rest
-// here (other mixes, a loop video).
+// lyrics, its look (the visualizer and the loop video) and its credits. Later
+// steps add the rest here (other mixes).
 
 const backLink = <BackLink to="../tracks">Tracks</BackLink>
 
@@ -87,6 +88,8 @@ function Editor({ track, number, count }: { track: Track; number: number; count:
       </section>
 
       <SongLook track={track} />
+
+      <SongLoop track={track} />
 
       <CreditsEditor
         owner={{ songId: track.songId }}

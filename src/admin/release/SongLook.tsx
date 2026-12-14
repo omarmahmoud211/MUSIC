@@ -57,6 +57,11 @@ export default function SongLook({ track }: { track: Track }) {
 
       <div className={`flex flex-col gap-4 ${card}`}>
         <p className="text-sm text-neutral-400">What moves behind this song on the Now Playing screen, in time with the music and in the colors of the release.</p>
+        {track.loopVideoPath && (
+          <p data-look-overruled="" className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-100">
+            This song has a loop video, and the video plays in the visualizer's place. The choice here counts again when the video is removed.
+          </p>
+        )}
 
         <div style={themeVariables(theme)} data-look-preview="" className="relative h-44 overflow-hidden rounded-xl bg-page-deep sm:h-56">
           {analysis && style && !calm ? (

@@ -26,7 +26,7 @@ export class UploadStopped extends Error {
 
 class LoggedOut extends Error {
   constructor() {
-    super('You are logged out. Log in again, then add the song once more.')
+    super('You are logged out. Log in again, then upload the file once more.')
     this.name = 'LoggedOut'
   }
 }
@@ -39,6 +39,8 @@ export interface LargeUploadOptions {
   onProgress?: (done: number) => void
   // Stops the upload when it fires.
   signal?: AbortSignal
+  // What is being uploaded, for the words of a failure. "the song" when left out.
+  what?: string
 }
 
 // What the upload library reports: the request that failed and the server's
@@ -48,17 +50,17 @@ interface UploadFailure extends Error {
   originalResponse?: { getStatus(): number; getBody(): string } | null
 }
 
-function explainUpload(error: UploadFailure): Error {
+function explainUpload(error: UploadFailure, what: string): Error {
   if (error.causingError instanceof LoggedOut) return error.causingError
-  if (!('originalResponse' in error)) return new Error(`Could not upload the song. ${error.message}`)
+  if (!('originalResponse' in error)) return new Error(`Could not upload ${what}. ${error.message}`)
   const response = error.originalResponse
   // No answer at all: the connection dropped and the new tries did not help.
   if (!response) return new Error(NO_ANSWER)
   const status = response.getStatus()
   const body = response.getBody().trim()
-  if (status === 401 || status === 403) return new Error('Could not upload the song. Only the admin may do this.')
-  if (status === 413 || /maximum|too large|exceed/i.test(body)) return new Error('Could not upload the song. The file is too big.')
-  return new Error(`Could not upload the song. The server answered: ${body || status}`)
+  if (status === 401 || status === 403) return new Error(`Could not upload ${what}. Only the admin may do this.`)
+  if (status === 413 || /maximum|too large|exceed/i.test(body)) return new Error(`Could not upload ${what}. The file is too big.`)
+  return new Error(`Could not upload ${what}. The server answered: ${body || status}`)
 }
 
 // Puts `file` at `path` in the media bucket. The path must be new: a file that
@@ -107,7 +109,7 @@ export function uploadLarge(path: string, file: Blob, options: LargeUploadOption
       },
       onError(error) {
         signal?.removeEventListener('abort', stop)
-        reject(explainUpload(error))
+        reject(explainUpload(error, options.what ?? 'the song'))
       },
     })
 

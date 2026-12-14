@@ -36,6 +36,8 @@ export interface PlayerTrack {
   palette: string[] | null
   // Where its analysis file lives, and the visualizer picked for it.
   analysisPath: string | null
+  // The song's loop video, when it has one.
+  loopVideo: string | null
   visualizer: VisualizerSetting
 }
 

@@ -433,6 +433,27 @@ svg.lock-rattle {
   }
 }
 
+/* The shade over a song's loop video: light where the picture is, dark at
+   the top and the foot where words and buttons sit. Darker all over while
+   lyrics are read on top of it. */
+.loop-shade {
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.16) 22%, rgb(0 0 0 / 0.2) 48%, rgb(0 0 0 / 0.72) 74%, rgb(0 0 0 / 0.86));
+  transition: background-color 400ms ease;
+}
+.loop-shade-dim {
+  background-color: rgb(0 0 0 / 0.42);
+}
+/* On a wide screen the title and the buttons of Now Playing stand to the
+   right of the middle, so the shade is dark there and the picture is left
+   clear on the other side. */
+@media (min-width: 48rem) {
+  .loop-shade-side {
+    background-image:
+      linear-gradient(to bottom, rgb(0 0 0 / 0.42), transparent 20%, transparent 78%, rgb(0 0 0 / 0.5)),
+      linear-gradient(to right, rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.2) 30%, rgb(0 0 0 / 0.66) 56%, rgb(0 0 0 / 0.72));
+  }
+}
+
 /* The mini player floats clear of the phone's own bar at the bottom, and of
    the admin panel's menu on a phone (that menu marks itself with data-bottom-nav). */
 [data-mini-player] {

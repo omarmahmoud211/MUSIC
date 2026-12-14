@@ -58,6 +58,7 @@ function Page({ track, versionId, audioPath }: { track: Track; versionId: string
       theme: themeOf(release),
       palette: paletteOf(release),
       analysisPath: track.analysisPath,
+      loopVideo: track.loopVideoPath,
       visualizer: track.visualizer,
     }),
     [track, versionId, audioPath, release],
