@@ -10,6 +10,8 @@ import '@fontsource/ibm-plex-sans-arabic/arabic-600.css'
 import '@fontsource/ibm-plex-sans-arabic/arabic-700.css'
 import './index.css'
 import App from './App.tsx'
+import CrashScreen from './components/CrashScreen.tsx'
+import OfflineNote from './components/OfflineNote.tsx'
 import { startAppUpdate } from './lib/appUpdate.ts'
 import { startInstall } from './lib/install.ts'
 import { startReactive } from './lib/reactive.ts'
@@ -27,7 +29,10 @@ const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter basename={basename}>
-      <App />
+      <CrashScreen>
+        <OfflineNote />
+        <App />
+      </CrashScreen>
     </BrowserRouter>
   </StrictMode>,
 )

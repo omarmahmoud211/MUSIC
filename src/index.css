@@ -1267,3 +1267,19 @@ svg.lock-rattle {
   line-height: 1;
   animation: drop-float 2600ms cubic-bezier(0.2, 0.6, 0.3, 1) both;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  /* A drop emoji shows for a moment where it is, without flying. */
+  @keyframes drop-float {
+    0%,
+    100% {
+      opacity: 0;
+      transform: translate(-50%, -30vh);
+    }
+    20%,
+    80% {
+      opacity: 1;
+      transform: translate(-50%, -30vh);
+    }
+  }
+}
