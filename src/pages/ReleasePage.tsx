@@ -7,6 +7,7 @@ import Shell from '../components/Shell.tsx'
 import { useMediaLinks } from '../components/useMediaLinks.ts'
 import { LockedRow } from '../extras/parts.tsx'
 import DropRoom from '../friends/DropRoom.tsx'
+import RankTracks from '../friends/RankTracks.tsx'
 import { ExtraRows, GoalBars } from '../extras/ReleaseExtras.tsx'
 import { unlocks, useExtras } from '../extras/unlocks.ts'
 import type { Credit } from '../lib/credits.ts'
@@ -481,6 +482,8 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
             )}
           </section>
         )}
+
+        {view && !preview && !asAdmin && <RankTracks releaseId={id} completed={Boolean(progress?.completedAt)} titleOf={(songId) => view.tracks.find((track) => track.songId === songId)?.title ?? null} />}
 
         {view && parts.release.length > 0 && (
           <section aria-labelledby="extras-heading" data-release-extras="" className="flex flex-col gap-2 border-t border-ink/10 pt-8">

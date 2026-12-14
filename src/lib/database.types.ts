@@ -420,6 +420,43 @@ export type Database = {
         }
         Relationships: []
       }
+      rankings: {
+        Row: {
+          release_id: string
+          song_ids: string[]
+          submitted_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          release_id: string
+          song_ids: string[]
+          submitted_at?: string
+          user_id: string
+        }
+        Update: {
+          release_id?: string
+          song_ids?: string[]
+          submitted_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rankings_release_id_fkey"
+            columns: ["release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rankings_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       reactions: {
         Row: {
           created_at: string
@@ -987,6 +1024,7 @@ export type Database = {
       }
       net_check: { Args: Record<PropertyKey, never>; Returns: string }
       publish_release: { Args: { p_release_id: string }; Returns: string }
+      ranking_state: { Args: { p_release_id: string }; Returns: Json }
       react: {
         Args: { p_emoji: string; p_song_id: string; p_t_ms: number }
         Returns: {
@@ -1089,6 +1127,10 @@ export type Database = {
           listeners: number
           release_id: string
         }[]
+      }
+      submit_ranking: {
+        Args: { p_release_id: string; p_song_ids: string[] }
+        Returns: undefined
       }
       unpublish_release: { Args: { p_release_id: string }; Returns: boolean }
       upcoming_releases: {
