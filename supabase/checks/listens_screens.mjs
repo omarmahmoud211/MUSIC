@@ -200,7 +200,9 @@ try {
 
   // --- The page goes away -----------------------------------------------------------------------
   await until(closing, () => true)
-  await page.sleep(2500)
+  // Long enough for a second and a half of sound, also when the song takes
+  // a moment to start over a slow connection.
+  await page.sleep(3500)
   await page.reload()
   listen = await until(closing, (row) => row.end_reason !== null)
   check('closing the page still gets the listen through, as closed', listen.end_reason === 'closed' && listen.heard_ms >= 1500 && listen.heard_ms <= closing.ms, brief(listen))
