@@ -31,6 +31,7 @@ dist-ssr
 # Private planning files: kept on this computer only, never pushed to GitHub
 SPEC.md
 CLAUDE.md
+AGENTS.md
 
 # Test MP3s for the audio test page: uploaded to Supabase, never pushed to GitHub
 test-audio/
