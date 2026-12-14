@@ -20,6 +20,8 @@ import { useLoopVideo } from './useLoopVideo.ts'
 import { useLyrics } from './useLyrics.ts'
 import { PlayGlyph, PlayingBars, TitleLine } from './parts.tsx'
 import { ReactionMarks, ReactionRow } from './Reactions.tsx'
+import { useAuth } from '../../auth/AuthContext.ts'
+import NoteToArtist from '../../friends/NoteToArtist.tsx'
 import SeekBar from './SeekBar.tsx'
 import { useReactions } from './useReactions.ts'
 import Sheet from './Sheet.tsx'
@@ -35,6 +37,8 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
   const track = useCurrentTrack()
   const status = usePlayer((state) => state.status)
   const reactions = useReactions(track?.songId)
+  const { state: auth } = useAuth()
+  const isArtist = auth.status === 'signed-in' && auth.profile.role === 'admin'
   const message = usePlayer((state) => state.message)
   const shuffle = usePlayer((state) => state.shuffle)
   // While the release keeps shuffle locked, its button is a padlock. A press
@@ -198,6 +202,7 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
                 <ReactionMarks model={reactions} tall={Boolean(analysis?.peaks)} />
               </div>
               <ReactionRow model={reactions} />
+              {!isArtist && <NoteToArtist key={track.songId} songId={track.songId} title={track.title} />}
 
               <div className="flex items-center justify-between">
                 {shuffleLocked ? (

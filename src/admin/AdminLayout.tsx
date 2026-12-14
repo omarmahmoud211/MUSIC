@@ -78,6 +78,16 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    to: '/admin/inbox',
+    label: 'Inbox',
+    icon: (
+      <Icon>
+        <path d="M4 6h16v12H4z" />
+        <path d="m4 7 8 6 8-6" />
+      </Icon>
+    ),
+  },
+  {
     to: '/admin/badges',
     label: 'Badges',
     // A medal on its ribbon.

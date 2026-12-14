@@ -1,6 +1,7 @@
 import { Link, Route, Routes } from 'react-router'
 import AdminLayout from './AdminLayout.tsx'
 import Badges from './Badges.tsx'
+import Inbox from './Inbox.tsx'
 import Dashboard from './Dashboard.tsx'
 import Friends from './Friends.tsx'
 import Audience from './release/Audience.tsx'
@@ -44,6 +45,7 @@ export default function AdminRoutes() {
         <Route path="stats/:releaseId/:songId" element={<SongStats />} />
         <Route path="friends" element={<Friends />} />
         <Route path="badges" element={<Badges />} />
+        <Route path="inbox" element={<Inbox />} />
         <Route path="rules" element={<Rules />} />
         <Route path="*" element={<NoSuchScreen />} />
       </Route>
