@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
+import Onboarding from '../pages/Onboarding.tsx'
 import { useAuth } from './AuthContext.ts'
 
 // Wraps every page that needs a logged-in member. Everyone else is sent to the
@@ -61,6 +62,9 @@ export default function RequireMember({ children }: { children: ReactNode }) {
       </main>
     )
   }
+
+  // Once, before anything else: the name and the face friends will see.
+  if (!state.profile.onboarded_at) return <Onboarding profile={state.profile} />
 
   return children
 }

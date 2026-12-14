@@ -3,7 +3,11 @@ import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
 import { DEFAULT_THEME, type Theme } from '../lib/theme.ts'
 import { usePlayer } from '../player/app.ts'
+import { useInstall } from '../lib/install.ts'
 import Avatar from './Avatar.tsx'
+import Dialog from './Dialog.tsx'
+import { InstallDialog } from './InstallGuide.tsx'
+import ProfileForm from './ProfileForm.tsx'
 import { usePageTheme } from './usePageTheme.ts'
 
 // The frame around every listener screen: the page colors (a release's own,
@@ -46,10 +50,14 @@ export default function Shell({ theme, children }: { theme?: Theme | null; child
 }
 
 // The round picture at the top right. Tapping it shows who is logged in, the
-// way into the admin panel (for the admin) and Log out.
+// way into the admin panel (for the admin), changing the name and avatar,
+// the install guide and Log out.
 function AccountMenu() {
-  const { state, signOut } = useAuth()
+  const { state, signOut, reloadProfile } = useAuth()
   const [open, setOpen] = useState(false)
+  // The panel that is open over the page, if any.
+  const [panel, setPanel] = useState<'profile' | 'install' | null>(null)
+  const installed = useInstall((state) => state.way === 'installed')
   const box = useRef<HTMLDivElement>(null)
 
   // A tap anywhere else, or the Escape key, closes it.
@@ -72,6 +80,10 @@ function AccountMenu() {
   if (state.status !== 'signed-in') return null
   const { profile } = state
   const item = 'react react-soft rounded-xl px-3 py-2.5 text-left text-base font-medium hover:bg-ink/10'
+  const show = (next: 'profile' | 'install') => {
+    setOpen(false)
+    setPanel(next)
+  }
 
   return (
     <div ref={box} className="relative">
@@ -109,10 +121,32 @@ function AccountMenu() {
               Open the admin panel
             </Link>
           )}
+          <button type="button" role="menuitem" onClick={() => show('profile')} className={item}>
+            Change name and face
+          </button>
+          {!installed && (
+            <button type="button" role="menuitem" onClick={() => show('install')} className={item}>
+              Install the app
+            </button>
+          )}
           <button type="button" role="menuitem" onClick={() => void signOut()} className={item}>
             Log out
           </button>
         </div>
+      )}
+
+      {panel === 'install' && <InstallDialog onClose={() => setPanel(null)} />}
+      {panel === 'profile' && (
+        <Dialog title="Your name and face" onClose={() => setPanel(null)}>
+          <ProfileForm
+            profile={profile}
+            action="Save"
+            onSaved={() => {
+              reloadProfile()
+              setPanel(null)
+            }}
+          />
+        </Dialog>
       )}
     </div>
   )

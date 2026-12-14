@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue, the release themes, the player, the lyrics and the drop times. No server is contacted
+// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times and the install guide. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -9,6 +9,8 @@
 import { readFileSync } from 'node:fs'
 import { analyzeAudio, ANALYSIS_VERSION, BAND_COUNT, createFft, encodeAnalysis, FRAMES_PER_SECOND, parseAnalysis, PEAK_COUNT } from '../../src/lib/analysis.ts'
 import { blurPixels } from '../../src/lib/blur.ts'
+import { countVisit, installWay, NO_VISITS, readVisits, REMIND_ON_VISIT, shouldRemind, VISIT_GAP_MS } from '../../src/lib/installRules.ts'
+import { AVATAR_COLORS, AVATAR_EMOJI, NAME_MAX, nameProblem } from '../../src/lib/profileRules.ts'
 import { chroma, distance, hexToRgb, isHex, labToRgb, rgbToLab, toHex } from '../../src/lib/color.ts'
 import {
   clearFrom,
@@ -1214,6 +1216,44 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   check('a countdown splits the time left into days, hours, minutes and seconds', show(countdown(((1 * 24 + 1) * 3600 + 61) * 1000)) === show({ days: 1, hours: 1, minutes: 1, seconds: 1, over: false }) && show(countdown(59_000)) === show({ days: 0, hours: 0, minutes: 0, seconds: 59, over: false }))
   check('it counts whole seconds, rounded up, and reaches zero exactly at the drop', countdown(1).seconds === 1 && !countdown(1).over && countdown(1000).seconds === 1 && countdown(1001).seconds === 2 && countdown(0).over && show(countdown(-5000)) === show({ days: 0, hours: 0, minutes: 0, seconds: 0, over: true }))
   check('the teaser text has a limit', TEASER_MAX === 280 && SCHEDULE_AHEAD_MS > 60_000)
+}
+
+// ---------------------------------------------------------------------------
+// Installing the app (step 1.10): which way a device installs, counting visits, names.
+{
+  const show = (value) => JSON.stringify(value)
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1'
+  const IPAD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
+  const ANDROID = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36'
+  const ANDROID_FIREFOX = 'Mozilla/5.0 (Android 16; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0'
+  const EDGE = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0'
+  const FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0'
+  const way = (userAgent, more = {}) => installWay({ userAgent, touchPoints: 0, standalone: false, canPrompt: false, ...more })
+
+  check('an app that runs in its own window is installed, whatever the device', way(IPHONE, { standalone: true }) === 'installed' && way(EDGE, { standalone: true, canPrompt: true }) === 'installed')
+  check('a browser that offers its install prompt gets the Install button', way(EDGE, { canPrompt: true }) === 'button' && way(ANDROID, { canPrompt: true, touchPoints: 5 }) === 'button')
+  check('an iPhone gets the three steps, and so does an iPad that says it is a Mac', way(IPHONE, { touchPoints: 5 }) === 'iphone' && way(IPAD, { touchPoints: 5 }) === 'iphone')
+  check('a real Mac with Safari is sent to the File menu', way(IPAD) === 'mac-safari')
+  check('an Android phone without the prompt is sent to the browser menu, in any browser', way(ANDROID, { touchPoints: 5 }) === 'android-menu' && way(ANDROID_FIREFOX, { touchPoints: 5 }) === 'android-menu')
+  check('Chrome or Edge on a computer without the prompt is sent to the address bar', way(EDGE) === 'desktop-menu')
+  check('a browser that cannot install is told the app works in a tab', way(FIREFOX) === 'tab')
+
+  const first = countVisit(NO_VISITS, 1_000_000)
+  check('opening the app for the first time is visit one', show(first) === show({ count: 1, last: 1_000_000, reminded: false }))
+  check('opening it again within half an hour is the same visit', countVisit(first, 1_000_000 + VISIT_GAP_MS - 1) === first)
+  const second = countVisit(first, 1_000_000 + VISIT_GAP_MS)
+  check('after half an hour it is a new visit', second.count === 2 && second.last === 1_000_000 + VISIT_GAP_MS)
+  check('a clock that was set back does not freeze the count', countVisit(second, 5).count === 3)
+  const third = countVisit(second, 1_000_000 + 3 * VISIT_GAP_MS)
+  check('the reminder shows on the third visit, not before', REMIND_ON_VISIT === 3 && third.count === 3 && shouldRemind(third, 'iphone') && !shouldRemind(second, 'iphone') && !shouldRemind(first, 'button'))
+  check('it shows once', !shouldRemind({ ...third, reminded: true }, 'iphone') && !shouldRemind({ ...third, count: 9, reminded: true }, 'button'))
+  check('never where the app is installed, or cannot be', !shouldRemind(third, 'installed') && !shouldRemind(third, 'tab') && shouldRemind(third, 'desktop-menu') && shouldRemind(third, 'android-menu') && shouldRemind(third, 'mac-safari'))
+  check('what was saved on the device is read back', show(readVisits(show(third))) === show(third) && show(readVisits(show({ ...third, reminded: true }))) === show({ ...third, reminded: true }))
+  check('anything unreadable counts as no visits yet', [null, '', 'x', '[]', '{"count":"3"}', '{"count":1}', 'null', '{"count":null,"last":2}'].every((saved) => show(readVisits(saved)) === show(NO_VISITS)), show(['[]', 'null'].map(readVisits)))
+
+  check('a name must have something in it and fit', nameProblem('') !== null && nameProblem('   ') !== null && nameProblem('Sam') === null && nameProblem(' عمر ') === null && nameProblem('x'.repeat(NAME_MAX)) === null && nameProblem('x'.repeat(NAME_MAX + 1)) !== null)
+  check('there are faces and colors to choose from, each one once, each with a name', AVATAR_EMOJI.length === 24 && new Set(AVATAR_EMOJI.map((choice) => choice.emoji)).size === 24 && AVATAR_EMOJI.every((choice) => choice.name !== '' && choice.emoji.length <= 16) && AVATAR_COLORS.length === 10 && new Set(AVATAR_COLORS.map((choice) => choice.color)).size === 10 && AVATAR_COLORS.every((choice) => /^#[0-9a-f]{6}$/.test(choice.color) && choice.name !== ''))
+  check('the starting avatar of a new account is among the choices', AVATAR_EMOJI.some((choice) => choice.emoji === '🎧') && AVATAR_COLORS.some((choice) => choice.color === '#7c3aed'))
 }
 
 const failed = results.filter((passed) => !passed).length

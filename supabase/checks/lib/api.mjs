@@ -29,11 +29,14 @@ export const redeem = (client, body) => call(client, 'redeem-invite', body)
 
 // Creates a throwaway account the way a friend does, through an invite link,
 // and returns its username and password. With admin, it is then made the admin.
-export async function makeAccount({ admin = false } = {}) {
+// The account counts as onboarded (name and avatar chosen), so the app opens
+// straight away; pass onboarded: false for a brand-new friend.
+export async function makeAccount({ admin = false, onboarded = true } = {}) {
   const person = { username: throwawayUsername(), password: throwawayPassword() }
   const answer = await redeem(newClient(), { action: 'redeem', code: makeLink('account'), ...person })
   if (answer.status !== 200) throw new Error(`Could not create ${person.username}: ${JSON.stringify(answer)}`)
-  if (admin) sql(`update public.profiles set role = 'admin' where username = '${person.username}';`)
+  const changes = [admin && "role = 'admin'", onboarded && 'onboarded_at = now()'].filter(Boolean)
+  if (changes.length > 0) sql(`update public.profiles set ${changes.join(', ')} where username = '${person.username}';`)
   return person
 }
 

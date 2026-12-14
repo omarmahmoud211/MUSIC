@@ -113,6 +113,7 @@ export type Database = {
           created_at: string
           display_name: string
           id: string
+          onboarded_at: string | null
           role: Database["public"]["Enums"]["user_role"]
           username: string
         }
@@ -123,6 +124,7 @@ export type Database = {
           created_at?: string
           display_name: string
           id: string
+          onboarded_at?: string | null
           role?: Database["public"]["Enums"]["user_role"]
           username: string
         }
@@ -132,6 +134,7 @@ export type Database = {
           created_at?: string
           display_name?: string
           id?: string
+          onboarded_at?: string | null
           role?: Database["public"]["Enums"]["user_role"]
           username?: string
         }
@@ -418,6 +421,29 @@ export type Database = {
         Returns: number
       }
       delete_release: { Args: { p_release_id: string }; Returns: boolean }
+      finish_onboarding: {
+        Args: {
+          p_avatar_color: string
+          p_avatar_emoji: string
+          p_display_name: string
+        }
+        Returns: {
+          avatar_color: string
+          avatar_emoji: string
+          created_at: string
+          display_name: string
+          id: string
+          onboarded_at: string | null
+          role: Database["public"]["Enums"]["user_role"]
+          username: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       net_check: { Args: Record<PropertyKey, never>; Returns: string }
       publish_release: { Args: { p_release_id: string }; Returns: string }
       remove_track: {

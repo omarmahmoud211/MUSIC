@@ -701,6 +701,34 @@ update public.releases set teaser_text = null where id = '00000000-0000-4000-b00
 delete from public.releases where id = '00000000-0000-4000-b000-000000000007';
 
 -- ---------------------------------------------------------------------------
+-- 3f. Onboarding (step 1.10)
+-- ---------------------------------------------------------------------------
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('a new profile is not marked as onboarded', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.profiles where id::text like '00000000-0000-4000-a000-%' and onboarded_at is not null$$, '0'),
+  ('visitor cannot finish onboarding', null::uuid,
+   $$select (public.finish_onboarding('Nobody', '🎧', '#000000')).username$$, 'ERROR 42501'),
+  ('an account without a profile cannot finish onboarding', '00000000-0000-4000-a000-000000000004'::uuid,
+   $$select (public.finish_onboarding('Nobody', '🎧', '#000000')).username$$, 'ERROR 42501'),
+  ('a friend cannot mark themselves onboarded by writing the column', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (update public.profiles set onboarded_at = now() where id = '00000000-0000-4000-a000-000000000002' returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('an empty name is refused', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select (public.finish_onboarding('   ', '🎧', '#000000')).username$$, 'ERROR 23514'),
+  ('a name of more than 40 letters is refused', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select (public.finish_onboarding(repeat('x', 41), '🎧', '#000000')).username$$, 'ERROR 23514'),
+  ('a color that is not a color is refused', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select (public.finish_onboarding('Sam', '🎧', 'red')).username$$, 'ERROR 23514'),
+  ('after those refusals the friend is still not onboarded', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.profiles where id = '00000000-0000-4000-a000-000000000002' and onboarded_at is not null$$, '0'),
+  ('a friend finishes onboarding: the name (tidied), the avatar and the mark are saved', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select p.username || ' / ' || p.display_name || ' / ' || p.avatar_emoji || ' / ' || p.avatar_color || ' / ' || (p.onboarded_at = now()) || ' / ' || p.role
+     from public.finish_onboarding('  Sam  ', '🦊', '#FF8800') p$$, 'rlstest_one / Sam / 🦊 / #ff8800 / true / listener'),
+  ('it marked nobody else', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select string_agg(username, ',' order by username) from public.profiles where id::text like '00000000-0000-4000-a000-%' and onboarded_at is not null$$, 'rlstest_one')
+) as t (n, u, s, e);
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

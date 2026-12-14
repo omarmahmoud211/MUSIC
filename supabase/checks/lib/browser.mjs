@@ -190,6 +190,9 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
     waitText,
     sleep,
     setSize,
+    // Makes the browser say it is another one (an iPhone, say) from the next
+    // page load on. An empty name brings its own name back.
+    setUserAgent: (userAgent) => send('Emulation.setUserAgentOverride', { userAgent }),
     // Like waitText, but stops the check when the words never show up.
     async need(needle, options) {
       if (!(await waitText(needle, options))) throw new Error(`The page never showed "${needle}". It shows: ${await text()}`)

@@ -3,6 +3,7 @@ import RequireAdmin from './admin/RequireAdmin.tsx'
 import AuthProvider from './auth/AuthProvider.tsx'
 import RequireMember from './auth/RequireMember.tsx'
 import LazyScreen from './components/LazyScreen.tsx'
+import UpdateNote from './components/UpdateNote.tsx'
 import { lazyScreen } from './lib/lazyScreen.ts'
 import DeepLinkTest from './pages/DeepLinkTest.tsx'
 import Home from './pages/Home.tsx'
@@ -70,6 +71,7 @@ export default function App() {
       </Routes>
       {/* The music goes on from screen to screen. */}
       <PlayerDock />
+      <UpdateNote />
     </AuthProvider>
   )
 }

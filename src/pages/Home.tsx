@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
 import { SmallCountdown } from '../components/Countdown.tsx'
 import Cover from '../components/Cover.tsx'
+import InstallReminder from '../components/InstallReminder.tsx'
 import Shell from '../components/Shell.tsx'
 import { useMediaLinks } from '../components/useMediaLinks.ts'
 import { messageOf } from '../lib/errors.ts'
@@ -95,6 +96,8 @@ export default function Home() {
   return (
     <Shell theme={newest?.theme ?? coming.at(0)?.theme}>
       <main className="mx-auto flex max-w-5xl flex-col gap-12 px-5 pt-4 pb-16">
+        <InstallReminder />
+
         {loaded.status === 'loading' && <p className="py-24 text-center text-muted">Loading…</p>}
 
         {loaded.status === 'error' && (

@@ -1,3 +1,5 @@
+/// <reference types="vite-plugin-pwa/client" />
+
 // Settings read from .env.local on this computer, or from the repository's
 // Actions variables when GitHub builds the site. Both are safe for browsers.
 interface ImportMetaEnv {

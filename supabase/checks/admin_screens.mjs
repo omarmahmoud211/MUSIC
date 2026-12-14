@@ -74,7 +74,8 @@ try {
     const answer = await redeem(visitor, { action: 'redeem', code: makeLink('admin screens'), ...person })
     if (answer.status !== 200) throw new Error(`Could not create ${person.username}: ${JSON.stringify(answer)}`)
   }
-  sql(`update public.profiles set role = 'admin' where username = '${admin.username}';`)
+  // Both have chosen their name and avatar already, so the app opens straight away.
+  sql(`update public.profiles set onboarded_at = now(), role = case when username = '${admin.username}' then 'admin'::public.user_role else role end where username in ('${admin.username}', '${friend.username}');`)
 
   page = await openBrowser(baseUrl)
 
