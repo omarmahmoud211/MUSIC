@@ -56,6 +56,16 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    to: '/admin/stats',
+    label: 'Stats',
+    // Three bars.
+    icon: (
+      <Icon>
+        <path d="M5 20v-8M12 20V4M19 20v-5" />
+      </Icon>
+    ),
+  },
+  {
     to: '/admin/friends',
     label: 'Friends',
     icon: (

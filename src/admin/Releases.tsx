@@ -201,6 +201,11 @@ function ReleaseCard({
           <Link to={address} className={quietButton}>
             Edit
           </Link>
+          {state === 'live' && (
+            <Link to={`/admin/stats/${release.id}`} className={quietButton}>
+              Stats
+            </Link>
+          )}
           {/* A published release has to be taken back first (the Publish step does that). */}
           {release.status === 'draft' && (
             <button type="button" onClick={() => setAsking(true)} className={dangerButton}>

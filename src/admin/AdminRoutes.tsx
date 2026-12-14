@@ -13,6 +13,9 @@ import SongEditor from './release/SongEditor.tsx'
 import Tracks from './release/Tracks.tsx'
 import Releases from './Releases.tsx'
 import Rules from './Rules.tsx'
+import ReleaseStats from './stats/ReleaseStats.tsx'
+import SongStats from './stats/SongStats.tsx'
+import Stats from './stats/Stats.tsx'
 
 // Every admin screen. This file and everything it uses is downloaded only when
 // the admin opens the admin panel, so friends never load it.
@@ -33,6 +36,9 @@ export default function AdminRoutes() {
           <Route path="preview" element={<Preview />} />
           <Route path="publish" element={<Publish />} />
         </Route>
+        <Route path="stats" element={<Stats />} />
+        <Route path="stats/:releaseId" element={<ReleaseStats />} />
+        <Route path="stats/:releaseId/:songId" element={<SongStats />} />
         <Route path="friends" element={<Friends />} />
         <Route path="rules" element={<Rules />} />
         <Route path="*" element={<NoSuchScreen />} />

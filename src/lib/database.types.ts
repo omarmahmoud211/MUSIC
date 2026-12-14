@@ -562,6 +562,22 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      listen_stats: {
+        Args: { p_release_id?: string }
+        Returns: {
+          first_at: string
+          full_listens: number
+          heard_ms: number
+          heard_through: number
+          last_at: string
+          plays: number
+          release_id: string
+          skips: number
+          song_id: string
+          starts: number
+          user_id: string
+        }[]
+      }
       net_check: { Args: Record<PropertyKey, never>; Returns: string }
       publish_release: { Args: { p_release_id: string }; Returns: string }
       remove_track: {

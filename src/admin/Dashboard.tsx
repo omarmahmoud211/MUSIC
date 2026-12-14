@@ -4,6 +4,8 @@ import { useAuth } from '../auth/AuthContext.ts'
 import { isExpired, isUsed, loadFriends } from '../lib/friends.ts'
 import { loadReleases } from '../lib/releases.ts'
 import { releaseState } from '../lib/schedule.ts'
+import { loadListenStats } from '../lib/stats.ts'
+import { totalsOf, type Totals } from '../lib/statsInfo.ts'
 import { cairoDateTime, timeLeft } from '../lib/time.ts'
 import { plural } from '../lib/words.ts'
 
@@ -21,12 +23,16 @@ interface ReleaseCounts {
   drafts: number
   // The scheduled release that drops first, if any.
   next: { id: string; title: string; at: string } | null
+  // The release that came out last, if any.
+  latest: { id: string; title: string } | null
 }
 
 export default function Dashboard() {
   const { state } = useAuth()
   const [friends, setFriends] = useState<FriendCounts | null>(null)
   const [releases, setReleases] = useState<ReleaseCounts | null>(null)
+  // How friends have listened to the latest release, once known.
+  const [listens, setListens] = useState<Totals | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -39,11 +45,21 @@ export default function Dashboard() {
           .filter((release) => releaseState(release, now) === 'scheduled' && release.release_at)
           .sort((a, b) => new Date(a.release_at ?? 0).getTime() - new Date(b.release_at ?? 0).getTime())
         const first = waiting.at(0)
+        const cameOut = (release: (typeof list)[number]) => new Date(release.release_at ?? release.created_at).getTime()
+        const latest = list.filter((release) => releaseState(release, now) === 'live').sort((a, b) => cameOut(b) - cameOut(a)).at(0)
         setReleases({
           all: list.length,
           drafts: list.filter((release) => release.status === 'draft').length,
           next: first ? { id: first.id, title: first.title.trim(), at: first.release_at ?? '' } : null,
+          latest: latest ? { id: latest.id, title: latest.title.trim() } : null,
         })
+        if (!latest) return
+        loadListenStats(latest.id).then(
+          (rows) => {
+            if (!cancelled) setListens(totalsOf(rows))
+          },
+          () => {},
+        )
       },
       () => {},
     )
@@ -93,6 +109,26 @@ export default function Dashboard() {
               : `${plural(friends.waitingLinks, 'link', 'links')} waiting to be used`}
         </Card>
       </div>
+
+      {releases?.latest && (
+        <Link
+          to={`/admin/stats/${releases.latest.id}`}
+          data-latest-release=""
+          className="flex flex-col gap-1 rounded-2xl border border-neutral-800 bg-neutral-900/50 p-4 hover:border-neutral-600"
+        >
+          <span className="text-sm text-neutral-400">Latest release</span>
+          <span className="text-xl font-bold break-words" dir="auto">
+            {releases.latest.title || 'Untitled release'}
+          </span>
+          <span className="text-sm text-neutral-300">
+            {!listens
+              ? 'See how your friends listen to it'
+              : listens.starts === 0
+                ? 'Nobody has listened yet'
+                : `${plural(listens.plays, 'play', 'plays')}, ${plural(listens.fulls, 'full listen', 'full listens')}, ${plural(listens.listeners, 'listener', 'listeners')}`}
+          </span>
+        </Link>
+      )}
 
       {releases?.next && (
         <Link

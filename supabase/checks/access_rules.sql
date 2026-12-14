@@ -969,6 +969,69 @@ from (values
 update public.settings set play_seconds = 30, full_listen_percent = 80, daily_full_listen_cap = 10, default_shuffle_lock = true, day_one_hours = 24, reactions_per_song = 20;
 
 -- ---------------------------------------------------------------------------
+-- 3i. The numbers for the Stats screens (step 2.3)
+-- ---------------------------------------------------------------------------
+-- After the checks above, song 1 on release 1 has two finished listens by
+-- friend one and two by friend two, all counted in full.
+
+-- Who may ask.
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('visitor is refused the stats', null::uuid, $$select count(*) from public.listen_stats()$$, 'ERROR 42501'),
+  ('an account without a profile is refused the stats', '00000000-0000-4000-a000-000000000004'::uuid, $$select count(*) from public.listen_stats()$$, 'ERROR 42501'),
+  ('a friend is refused the stats', '00000000-0000-4000-a000-000000000002'::uuid, $$select count(*) from public.listen_stats()$$, 'ERROR 42501'),
+  ('also for a release they are in', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.listen_stats('00000000-0000-4000-b000-000000000001')$$, 'ERROR 42501'),
+  ('the admin gets one row per release, song and friend', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select string_agg(right(user_id::text, 1) || ': ' || starts || '/' || plays || '/' || full_listens || '/' || heard_through || '/' || skips || '/' || heard_ms, ', ' order by user_id)
+     from public.listen_stats('00000000-0000-4000-b000-000000000001')$$, '2: 2/2/2/2/0/340000, 3: 2/2/2/2/0/196400'),
+  ('asked for everything, the rows of every release come', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select string_agg(right(release_id::text, 1) || '-' || right(song_id::text, 1) || '-' || right(user_id::text, 1), ', ' order by release_id, user_id)
+     from public.listen_stats() where release_id::text like '00000000-0000-4000-b000-%'$$, '1-1-2, 1-1-3, 2-2-2'),
+  ('a release nobody listened to gives no rows', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.listen_stats('00000000-0000-4000-b000-000000000004')$$, '0'),
+  ('first and last listen are in order', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select bool_and(first_at <= last_at) from public.listen_stats('00000000-0000-4000-b000-000000000001')$$, 'true')
+) as t (n, u, s, e);
+
+-- More listens, written straight into the table the way report_listen would
+-- have left them: a skip, a listen heard in full that the daily limit did not
+-- count, the admin's own listen, a listen of a song that is not on the
+-- release (any more), and one whose release is gone.
+insert into public.listen_sessions (id, user_id, song_id, version_id, release_id, heard_ms, buckets, exit_ms, end_reason, is_play, is_full) values
+  ('00000000-0000-4000-f000-000000000011', '00000000-0000-4000-a000-000000000002', '00000000-0000-4000-c000-000000000001', '00000000-0000-4000-d000-000000000001', '00000000-0000-4000-b000-000000000001', 5000, array_fill(0::smallint, array[100]), 5000, 'skipped', false, false),
+  ('00000000-0000-4000-f000-000000000012', '00000000-0000-4000-a000-000000000002', '00000000-0000-4000-c000-000000000001', '00000000-0000-4000-d000-000000000001', '00000000-0000-4000-b000-000000000001', 150000, array_fill(1::smallint, array[100]), 150000, 'closed', true, false),
+  ('00000000-0000-4000-f000-000000000013', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-c000-000000000001', '00000000-0000-4000-d000-000000000001', '00000000-0000-4000-b000-000000000001', 180000, array_fill(1::smallint, array[100]), 180000, 'finished', true, true),
+  ('00000000-0000-4000-f000-000000000014', '00000000-0000-4000-a000-000000000002', '00000000-0000-4000-c000-000000000002', '00000000-0000-4000-d000-000000000002', '00000000-0000-4000-b000-000000000001', 180000, array_fill(1::smallint, array[100]), 180000, 'finished', true, true),
+  ('00000000-0000-4000-f000-000000000015', '00000000-0000-4000-a000-000000000002', '00000000-0000-4000-c000-000000000001', '00000000-0000-4000-d000-000000000001', null, 180000, array_fill(1::smallint, array[100]), 180000, 'finished', true, true);
+
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('a skip is a start and a skip, not a play; a listen heard in full past the daily limit still reads as heard through', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select starts || '/' || plays || '/' || full_listens || '/' || heard_through || '/' || skips || '/' || heard_ms
+     from public.listen_stats('00000000-0000-4000-b000-000000000001') where user_id = '00000000-0000-4000-a000-000000000002'$$, '4/3/2/3/1/495000'),
+  ('the admin''s own listens are left out, and so is a song that is not on the release', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select string_agg(right(song_id::text, 1) || '-' || right(user_id::text, 1), ', ' order by user_id) from public.listen_stats('00000000-0000-4000-b000-000000000001')$$, '1-2, 1-3'),
+  ('friend two''s numbers are untouched by friend one''s listens', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select starts || '/' || plays || '/' || full_listens || '/' || heard_through || '/' || skips || '/' || heard_ms
+     from public.listen_stats('00000000-0000-4000-b000-000000000001') where user_id = '00000000-0000-4000-a000-000000000003'$$, '2/2/2/2/0/196400')
+) as t (n, u, s, e);
+
+-- Heard through follows the full-listen rule of the moment, but what was
+-- counted as a full listen stays heard through.
+update public.settings set full_listen_percent = 100;
+select pg_temp.check_as('with the rule raised to 100%, the uncounted listen falls short and the counted ones stay', '00000000-0000-4000-a000-000000000001',
+  $$select starts || '/' || plays || '/' || full_listens || '/' || heard_through
+    from public.listen_stats('00000000-0000-4000-b000-000000000001') where user_id = '00000000-0000-4000-a000-000000000002'$$, '4/3/2/2');
+update public.settings set full_listen_percent = 80;
+
+-- Those extra listens go again, with what they added to the totals.
+delete from public.listen_sessions where id::text like '00000000-0000-4000-f000-00000000001%';
+delete from public.song_totals where user_id = '00000000-0000-4000-a000-000000000001';
+update public.song_totals set plays = 2, full_listens = 2 where user_id = '00000000-0000-4000-a000-000000000002' and song_id = '00000000-0000-4000-c000-000000000001';
+update public.song_totals set plays = 1, full_listens = 1 where user_id = '00000000-0000-4000-a000-000000000002' and song_id = '00000000-0000-4000-c000-000000000002';
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

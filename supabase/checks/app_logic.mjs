@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens and the rules. No server is contacted
+// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide, the counting of listens, the rules and the stats. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -60,6 +60,7 @@ import { createTrackQueue } from '../../src/lib/trackQueue.ts'
 import { plural } from '../../src/lib/words.ts'
 import { clock } from '../../src/player/clock.ts'
 import { ruleExample, ruleProblem, RULES, SHUFFLE_LOCK, stepped, typedNumber } from '../../src/lib/rulesInfo.ts'
+import { barShare, finishRate, listenedFor, peopleOf, pilesBy, rateText, timeAgo, totalsOf } from '../../src/lib/statsInfo.ts'
 import { createListens, SEND_TRIES } from '../../src/player/listens.ts'
 import { CANNOT_PLAY, createPlayer, NOT_AVAILABLE } from '../../src/player/player.ts'
 import { following, nextRepeat, playOrder, preceding, upNext } from '../../src/player/queue.ts'
@@ -1578,6 +1579,44 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   check('100% says that it is counted from 98%', ruleExample(rule('full_listen_percent'), 100).includes('2:56') && ruleExample(rule('full_listen_percent'), 100).includes('counted from 98%') && !ruleExample(rule('full_listen_percent'), 98).includes('counted from'))
   check('long Day One windows are also said in days', ruleExample(rule('day_one_hours'), 24) === null && ruleExample(rule('day_one_hours'), 72) === 'That is 3 days.' && ruleExample(rule('day_one_hours'), 60) === 'That is 2.5 days.')
   check('the words after a number fit the number', rule('play_seconds').unit(1) === 'second' && rule('play_seconds').unit(30) === 'seconds' && rule('day_one_hours').unit(1).startsWith('hour '))
+}
+
+// ---------------------------------------------------------------------------
+// The Stats screens (step 2.3): adding up listens.
+{
+  const show = (value) => JSON.stringify(value)
+  const row = (songId, userId, starts, plays, fulls, through = fulls, skips = 0, heardMs = plays * 60_000, lastAt = '2026-12-14T10:00:00Z', releaseId = 'r1') => ({
+    releaseId, songId, userId, starts, plays, fulls, through, skips, heardMs, firstAt: '2026-12-01T10:00:00Z', lastAt,
+  })
+  const rows = [
+    row('s1', 'ann', 4, 3, 2, 3, 1, 495_000, '2026-12-14T12:00:00Z'),
+    row('s1', 'bob', 2, 2, 2, 2, 0, 196_400, '2026-12-13T12:00:00Z'),
+    row('s2', 'ann', 1, 1, 1),
+    row('s2', 'cat', 3, 0, 0, 0, 3, 9_000, '2026-12-14T18:00:00Z'),
+    row('s3', 'bob', 1, 1, 0, 0, 0, 40_000, '2026-12-12T12:00:00Z', 'r2'),
+  ]
+  const all = totalsOf(rows)
+  check('totals add every row up', show([all.starts, all.plays, all.fulls, all.through, all.skips, all.heardMs]) === show([11, 7, 5, 6, 4, 800_400]), show(all))
+  check('a listener is a friend with at least one play: starting a song is not enough', all.listeners === 2 && totalsOf([rows[3]]).listeners === 0)
+  check('the last listen is the latest one of anybody', all.lastAt === '2026-12-14T18:00:00Z' && totalsOf([]).lastAt === null)
+  check('no rows give zeros', show(totalsOf([])) === show({ starts: 0, plays: 0, fulls: 0, through: 0, skips: 0, heardMs: 0, listeners: 0, lastAt: null }))
+  check('the finish rate is heard-in-full over starts, in whole percent', finishRate({ starts: 4, through: 3 }) === 75 && finishRate({ starts: 3, through: 1 }) === 33 && finishRate({ starts: 3, through: 2 }) === 67 && finishRate({ starts: 5, through: 5 }) === 100)
+  check('never started has no finish rate, and reads as a dash', finishRate({ starts: 0, through: 0 }) === null && rateText({ starts: 0, through: 0 }) === '–' && rateText({ starts: 2, through: 1 }) === '50%')
+  check('it never goes above 100%', finishRate({ starts: 2, through: 3 }) === 100)
+  const piles = pilesBy(rows, 'songId')
+  check('rows are piled by song, by friend or by release', piles.size === 3 && piles.get('s1').length === 2 && pilesBy(rows, 'userId').get('ann').length === 2 && pilesBy(rows, 'releaseId').get('r2').length === 1)
+  check('listening time is said in words', listenedFor(0) === '0 sec' && listenedFor(45_900) === '45 sec' && listenedFor(60_000) === '1 min' && listenedFor(59 * 60_000 + 59_000) === '59 min' && listenedFor(3_600_000) === '1 h' && listenedFor(3_900_000) === '1 h 5 min' && listenedFor(-5) === '0 sec')
+  const people = peopleOf(rows.filter((one) => one.releaseId === 'r1'), ['dan', 'cat', 'bob', 'ann'])
+  check('friends come keenest first: most songs heard in full, then most full listens', show(people.map((line) => line.userId)) === show(['ann', 'bob', 'cat', 'dan']), show(people.map((line) => line.userId)))
+  check('each friend has their own sums', show([people[0].plays, people[0].fulls, people[0].songsPlayed, people[0].songsFull]) === show([4, 3, 2, 2]) && show([people[1].plays, people[1].songsFull]) === show([2, 1]))
+  check('someone who only started songs has no song played', people[2].starts === 3 && people[2].songsPlayed === 0 && people[2].songsFull === 0)
+  check('a friend who has not listened gets a line of zeros', people[3].starts === 0 && people[3].lastAt === null && people[3].listeners === 0)
+  check('a listener who is not in the list still gets a line', peopleOf(rows, []).length === 3)
+  check('with equal numbers the given order is kept', show(peopleOf([], ['b', 'a', 'c']).map((line) => line.userId)) === show(['b', 'a', 'c']))
+  check('a bar is its share of the longest one, and stays visible above zero', barShare(5, 10) === 50 && barShare(10, 10) === 100 && barShare(1, 1000) === 2 && barShare(0, 10) === 0 && barShare(3, 0) === 0 && barShare(20, 10) === 100)
+  const now = Date.parse('2026-12-14T12:00:00Z')
+  check('how long ago: minutes, hours, days', timeAgo('2026-12-14T11:59:30Z', now) === 'just now' && timeAgo('2026-12-14T11:15:00Z', now) === '45 min ago' && timeAgo('2026-12-14T11:00:00Z', now) === '1 hour ago' && timeAgo('2026-12-14T02:00:00Z', now) === '10 hours ago' && timeAgo('2026-12-13T10:00:00Z', now) === 'yesterday' && timeAgo('2026-12-10T12:00:00Z', now) === '4 days ago')
+  check('more than 30 days back is left to the date', timeAgo('2026-11-01T12:00:00Z', now) === null && timeAgo('2026-11-14T12:00:00Z', now) === '30 days ago')
 }
 
 const failed = results.filter((passed) => !passed).length
