@@ -3,12 +3,17 @@ import { Link } from 'react-router'
 import { ErrorNote, TextField } from '../../components/form.tsx'
 import { messageOf } from '../../lib/errors.ts'
 import { typeLabel, type ReleaseType } from '../../lib/releases.ts'
+import { cairoFields, releaseState } from '../../lib/schedule.ts'
 import { formatBytes, formatDuration, formatTotal, SONG_BYTES_MAX, suggestType } from '../../lib/songs.ts'
+import { cairoDateTime } from '../../lib/time.ts'
 import type { Job } from '../../lib/trackQueue.ts'
 import type { Track } from '../../lib/tracks.ts'
+import { deluxeDrop, isOut } from '../../lib/versionInfo.ts'
 import { plural } from '../../lib/words.ts'
-import { card, Confirm, quietButton, SaveNote, StepLinks } from '../parts.tsx'
+import { card, Chip, Choice, Confirm, quietButton, SaveNote, StepLinks } from '../parts.tsx'
 import { CreditsEditor } from './Credits.tsx'
+import DropTimeBoxes, { type DropFields } from './DropTimeBoxes.tsx'
+import OlderMixes from './OlderMixes.tsx'
 import ShuffleLock from './ShuffleLock.tsx'
 import { useReorder, type Reorder } from './useReorder.ts'
 import { useSongFields } from './useSongFields.ts'
@@ -18,6 +23,9 @@ import { useWizard } from './wizard.ts'
 // dropping MP3 files; each one is read, uploaded and listed by itself. Titles
 // and featured artists save while typing. The order is changed by dragging a
 // row by its handle, or with the arrows.
+//
+// Once the release is out, songs added here are deluxe tracks: each comes out
+// right away or at a set time, and friends see them under a Deluxe line.
 
 const TYPE_WORDS: Record<ReleaseType, string> = { single: 'a single', ep: 'an EP', album: 'an album' }
 const STAGE_WORDS = { waiting: 'Waiting for its turn…', reading: 'Reading the file…', saving: 'Saving…' }
@@ -34,8 +42,29 @@ export default function Tracks() {
   const reorder = useReorder(work.tracks.move)
   const [dropping, setDropping] = useState(false)
   const [typeError, setTypeError] = useState<string | null>(null)
+  // A release that is out takes new songs as deluxe tracks.
+  const [live] = useState(() => releaseState(release, Date.now()) === 'live')
+  const [when, setWhen] = useState<'now' | 'later'>('now')
+  const [drop, setDrop] = useState<DropFields>(() => ({ date: cairoFields(Date.now() + 86_400_000).date, time: '21:00' }))
+  const [dropProblem, setDropProblem] = useState<string | null>(null)
 
-  const add = useCallback((files: File[]) => work.uploads.add(files.slice().sort(byName)), [work])
+  const add = useCallback(
+    (files: File[]) => {
+      const sorted = files.slice().sort(byName)
+      if (!live) {
+        work.uploads.add(sorted)
+        return
+      }
+      const picked = deluxeDrop(when, drop.date, drop.time, Date.now())
+      if ('problem' in picked) {
+        setDropProblem(picked.problem)
+        return
+      }
+      setDropProblem(null)
+      work.addDeluxe(sorted, picked.at)
+    },
+    [work, live, when, drop],
+  )
 
   // Files can be dropped anywhere on this step. (Dropped beside a drop box,
   // a browser would otherwise leave the app to open the file.)
@@ -75,9 +104,11 @@ export default function Tracks() {
   }, [add])
 
   const count = list.tracks.length
+  const deluxeCount = list.tracks.filter((track) => track.edition === 'deluxe').length
   const total = list.tracks.reduce((sum, track) => sum + track.durationMs, 0)
   const adding = jobs.some((job) => job.stage !== 'failed')
-  const suggested = suggestType(count)
+  // The type goes by the release as it came out, not by what was added later.
+  const suggested = suggestType(count - deluxeCount)
 
   const applySuggested = async () => {
     setTypeError(null)
@@ -114,7 +145,8 @@ export default function Tracks() {
           <>
             {count > 0 ? (
               <p className="text-sm text-neutral-400">
-                {plural(count, 'track', 'tracks')} · {formatTotal(total)} · {typeLabel(release.type)}
+                {plural(count, 'track', 'tracks')}
+                {deluxeCount > 0 && <span> ({deluxeCount} deluxe)</span>} · {formatTotal(total)} · {typeLabel(release.type)}
                 {count > 1 && <span> · Drag a track by its dots to move it, or use the arrows.</span>}
               </p>
             ) : (
@@ -144,6 +176,26 @@ export default function Tracks() {
                 dropping ? 'border-emerald-400 bg-emerald-500/10' : 'border-dashed border-neutral-700'
               }`}
             >
+              {live && (
+                <div data-deluxe-add="" className="flex w-full flex-col gap-3">
+                  <h3 className="font-semibold">Deluxe tracks</h3>
+                  <p className="text-sm text-neutral-400">
+                    This release is out. Songs you add now become deluxe tracks: friends see them under a Deluxe line with a NEW tag, and they never lock shuffle again.
+                  </p>
+                  <Choice name="deluxe-when" value="now" checked={when === 'now'} onPick={() => setWhen('now')} title="Out right away" hint="Friends get each song as soon as it is uploaded." />
+                  <Choice name="deluxe-when" value="later" checked={when === 'later'} onPick={() => setWhen('later')} title="Out at a set time" hint="Hidden from friends until then." />
+                  {when === 'later' && (
+                    <DropTimeBoxes
+                      fields={drop}
+                      onChange={(next) => {
+                        setDrop(next)
+                        setDropProblem(null)
+                      }}
+                    />
+                  )}
+                  {dropProblem && <ErrorNote>{dropProblem}</ErrorNote>}
+                </div>
+              )}
               <label className={`${quietButton} cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-emerald-400`}>
                 <input
                   type="file"
@@ -158,7 +210,7 @@ export default function Tracks() {
                   }}
                   className="sr-only"
                 />
-                Add songs
+                {live ? 'Add deluxe songs' : 'Add songs'}
               </label>
               <p className="text-sm text-neutral-400">
                 MP3 files only (320 kbps sounds best), up to {formatBytes(SONG_BYTES_MAX)} each. You can pick several at once: they are
@@ -166,10 +218,10 @@ export default function Tracks() {
               </p>
             </div>
 
-            {count > 0 && !adding && release.type !== suggested && (
+            {count > deluxeCount && !adding && !live && release.type !== suggested && (
               <div className="flex flex-col items-start gap-2 rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
                 <p>
-                  A release with {plural(count, 'track', 'tracks')} is usually {TYPE_WORDS[suggested]}. This one is set to{' '}
+                  A release with {plural(count - deluxeCount, 'track', 'tracks')} is usually {TYPE_WORDS[suggested]}. This one is set to{' '}
                   {typeLabel(release.type)}.
                 </p>
                 <button type="button" onClick={() => void applySuggested()} className={quietButton}>
@@ -190,6 +242,8 @@ export default function Tracks() {
 
       {release.type !== 'single' && <ShuffleLock />}
 
+      <OlderMixes />
+
       <StepLinks back={{ to: '..', label: 'Back' }} next={{ to: '../look', label: 'Next: Look' }} />
     </div>
   )
@@ -202,6 +256,7 @@ function TrackRow({ track, index, count, reorder }: { track: Track; index: numbe
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const number = index + 1
+  const [openedAt] = useState(() => Date.now())
   const name = fields.title.trim()
   const held = reorder.held === index
 
@@ -220,6 +275,7 @@ function TrackRow({ track, index, count, reorder }: { track: Track; index: numbe
 
   return (
     <li
+      data-edition={track.edition}
       className={`flex gap-3 rounded-2xl border p-3 ${held ? 'border-emerald-400 bg-neutral-900 shadow-xl shadow-black/60' : 'border-neutral-800 bg-neutral-900/50'}`}
     >
       <div className="flex shrink-0 flex-col items-center gap-1">
@@ -259,6 +315,12 @@ function TrackRow({ track, index, count, reorder }: { track: Track; index: numbe
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <TextField hideLabel label={`Title of track ${number}`} placeholder="Song title" {...fields.titleBox} />
         <TextField hideLabel label={`Featured artists on track ${number}`} placeholder="Featuring (optional)" {...fields.featuresBox} />
+        {track.edition === 'deluxe' && (
+          <p data-deluxe-line="" className="flex flex-wrap items-center gap-2 text-sm text-neutral-400">
+            <Chip tone="green">Deluxe</Chip>
+            {track.availableAt && (isOut(track, openedAt) ? `Out since ${cairoDateTime(track.availableAt)}` : `Drops ${cairoDateTime(track.availableAt)} (Cairo time)`)}
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="text-sm tabular-nums text-neutral-400">{formatDuration(track.durationMs)}</span>
           <SaveNote state={fields.saving} onRetry={() => void fields.flush()} />

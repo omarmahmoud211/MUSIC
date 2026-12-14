@@ -4,7 +4,7 @@ import { paletteOf, themeOf, type Release, type ReleaseType } from './releaseInf
 import { supabase } from './supabase.ts'
 import type { Theme } from './theme.ts'
 import type { TourContent } from './tourInfo.ts'
-import { loadTracks, type Track } from './trackRead.ts'
+import { loadTracks, loadVersions, type SongVersion, type Track } from './trackRead.ts'
 import { upcomingFrom, type Upcoming } from './upcoming.ts'
 
 // What the listener screens (Home, the release page) read. The database
@@ -94,10 +94,13 @@ export interface ReleaseView {
   // credits are left out).
   credits: Credit[]
   songCredits: SongCredits[]
+  // The mixes of each song that has more than one to hear, by song, the
+  // oldest first. Empty unless the release shows older mixes.
+  mixes: Record<string, SongVersion[]>
 }
 
 // The page of one release also needs what its tour shows.
-const VIEW_FIELDS = `${RELEASE_FIELDS}, cover_blur_path, note_text, note_audio_path, intro_video_path` as const
+const VIEW_FIELDS = `${RELEASE_FIELDS}, cover_blur_path, note_text, note_audio_path, intro_video_path, show_versions` as const
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -120,8 +123,18 @@ export async function loadReleaseView(id: string, asAdmin: boolean, preview: boo
 
   const songIds = tracks.map((track) => track.songId)
   const owners = [`release_id.eq.${id}`, ...(songIds.length > 0 ? [`song_id.in.(${songIds.join(',')})`] : [])]
-  const { data, error } = await supabase.from('credits').select('*').or(owners.join(',')).order('position').order('id')
+  const [{ data, error }, versions] = await Promise.all([
+    supabase.from('credits').select('*').or(owners.join(',')).order('position').order('id'),
+    // Older mixes are a nicety: without them the release still plays.
+    found.data.show_versions ? loadVersions(songIds).catch(() => []) : [],
+  ])
   if (error) throw explain(error, 'load the credits')
+  const mixes: Record<string, SongVersion[]> = {}
+  for (const track of tracks) {
+    const ofSong = versions.filter((version) => version.songId === track.songId)
+    // The current mix must be among them, or there is nothing to choose between.
+    if (ofSong.length > 1 && ofSong.some((version) => version.id === track.versionId)) mixes[track.songId] = ofSong
+  }
 
   return {
     // Counted from the tracks themselves, which leaves out what is hidden.
@@ -137,7 +150,20 @@ export async function loadReleaseView(id: string, asAdmin: boolean, preview: boo
     songCredits: tracks
       .map((track) => ({ songId: track.songId, title: track.title, credits: data.filter((credit) => credit.song_id === track.songId) }))
       .filter((song) => song.credits.length > 0),
+    mixes,
   }
+}
+
+// Which of these songs the person who is logged in has played at least once.
+export async function playedSongs(songIds: readonly string[]): Promise<Set<string>> {
+  if (!supabase) throw new Error(NO_SERVER)
+  if (songIds.length === 0) return new Set()
+  const { data: found } = await supabase.auth.getSession()
+  const me = found.session?.user.id
+  if (!me) return new Set()
+  const { data, error } = await supabase.from('song_totals').select('song_id').eq('user_id', me).in('song_id', [...songIds]).gt('plays', 0)
+  if (error) throw explain(error, 'load your listens')
+  return new Set(data.map((row) => row.song_id))
 }
 
 // The credits of one song and of the release it is played from, for the

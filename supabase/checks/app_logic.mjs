@@ -38,6 +38,7 @@ import {
   toLrc,
   toPlain,
 } from '../../src/lib/lyrics.ts'
+import { byEdition, deluxeDrop, isNew, isOut, listMixes, MIX_NAME_MAX, mixCount, NEW_DAYS, oldestFirst, tidyMixName, withMix } from '../../src/lib/versionInfo.ts'
 import {
   effectLabel,
   extrasCount,
@@ -2033,6 +2034,54 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
 
   check('a Hit stays until a little before the next line', hitTime(song, 1) === 2200 && hitTime([{ t: 1, text: 'One', effect: 'hit' }, { t: 2.6, text: 'Two' }], 0) === 1450)
   check('never shorter than a blink, never longer than a wait', hitTime([{ t: 1, text: 'One' }, { t: 1.2, text: 'Two' }], 0) === HIT_SHORTEST_MS && hitTime(song, 4) === HIT_LONGEST_MS && HIT_SHORTEST_MS === 900 && HIT_LONGEST_MS === 2200)
+}
+
+// ---------------------------------------------------------------------------
+// New mixes and deluxe tracks (step 3.5): what the mixes of a song are called
+// and how they are listed, which tracks are deluxe, new or out, and when a
+// deluxe track drops.
+{
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const first = { id: 'a', label: '', createdAt: '2026-12-01T10:00:00+00:00' }
+  const second = { id: 'b', label: '  Radio   edit ', createdAt: '2026-12-05T10:00:00+00:00' }
+  const third = { id: 'c', label: '', createdAt: '2026-12-09T10:00:00+00:00' }
+
+  check('mixes are put in the order they were uploaded', same(oldestFirst([third, first, second]).map((mix) => mix.id), ['a', 'b', 'c']))
+  check('two uploaded in the same instant keep a steady order', same(oldestFirst([{ ...first, id: 'z' }, first]).map((mix) => mix.id), ['a', 'z']))
+  check('a list shows the newest mix first', same(listMixes([first, second, third], 'c').map((named) => named.mix.id), ['c', 'b', 'a']))
+  check('a mix without a name is called by its number, counted from the first one uploaded', same(listMixes([third, first, second], 'c').map((named) => named.name), ['Mix 3', 'Radio edit', 'Mix 1']))
+  check('the mix friends hear is marked, whichever it is', same(listMixes([first, second, third], 'a').map((named) => named.current), [false, false, true]) && listMixes([first], null)[0].current === false)
+  check('the list changes nothing in what it was given', first.label === '' && second.label === '  Radio   edit ')
+  check('a typed name loses the spaces around it and rows of spaces inside', tidyMixName('  2027   remaster ') === '2027 remaster' && tidyMixName('   ') === '')
+  check('a name is cut at 60 letters, without a space left at its end', tidyMixName('x'.repeat(59) + ' yz').length === 59 && tidyMixName('y'.repeat(80)).length === MIX_NAME_MAX && MIX_NAME_MAX === 60)
+  check('a track says how many mixes it has', mixCount(2) === '2 mixes' && mixCount(3) === '3 mixes')
+
+  const queue = [
+    { songId: 's1', versionId: 'v1', durationMs: 1000, audioPath: 'p1', analysisPath: 'a1', title: 'One' },
+    { songId: 's2', versionId: 'v2', durationMs: 2000, audioPath: 'p2', analysisPath: 'a2', title: 'Two' },
+  ]
+  const swapped = withMix(queue, { id: 'old', songId: 's2', durationMs: 2500, audioPath: 'p-old', analysisPath: null }, 'Demo')
+  check('a queue with one song in an older mix: that mix\u2019s sound, length and name', same(swapped[1], { songId: 's2', versionId: 'old', durationMs: 2500, audioPath: 'p-old', analysisPath: null, title: 'Two', mixName: 'Demo' }))
+  check('the other songs and the queue it came from are left alone', swapped[0] === queue[0] && queue[1].versionId === 'v2' && queue[1].mixName === undefined)
+
+  // Deluxe tracks.
+  const day = 86_400_000
+  const now = Date.parse('2026-12-20T12:00:00Z')
+  const standard = { id: 1, edition: 'standard', availableAt: null }
+  const out = { id: 2, edition: 'deluxe', availableAt: '2026-12-19T12:00:00Z' }
+  const coming = { id: 3, edition: 'deluxe', availableAt: '2026-12-21T12:00:00Z' }
+  const old = { id: 4, edition: 'deluxe', availableAt: '2026-11-01T12:00:00Z' }
+  check('the tracks fall into the release as it came out, and the deluxe tracks', same(byEdition([out, standard, coming]), { standard: [standard], deluxe: [out, coming] }) && same(byEdition([]), { standard: [], deluxe: [] }))
+  check('a track without a time of its own is out; a deluxe track is out from its time on', isOut(standard, now) && isOut(out, now) && !isOut(coming, now) && isOut(coming, Date.parse(coming.availableAt)))
+  check('a deluxe track that came out lately and was not played is new', isNew(out, false, now))
+  check('it stops being new once it was played', !isNew(out, true, now))
+  check('and after thirty days, played or not', NEW_DAYS === 30 && isNew(out, false, Date.parse(out.availableAt) + 30 * day - 1) && !isNew(out, false, Date.parse(out.availableAt) + 30 * day) && !isNew(old, false, now))
+  check('a track of the release as it came out is never new, nor one that is not out yet', !isNew(standard, false, now) && !isNew(coming, false, now) && !isNew({ edition: 'deluxe', availableAt: null }, false, now))
+
+  check('deluxe tracks added "right away" carry no time: the server takes the moment', same(deluxeDrop('now', '', '', now), { at: null }) && same(deluxeDrop('now', '2020-01-01', '10:00', now), { at: null }))
+  check('a set time is read on Cairo\u2019s clock', same(deluxeDrop('later', '2026-12-25', '21:00', now), { at: '2026-12-25T19:00:00.000Z' }))
+  check('a day or time that is missing or not real is refused', 'problem' in deluxeDrop('later', '', '21:00', now) && 'problem' in deluxeDrop('later', '2026-12-25', '', now) && 'problem' in deluxeDrop('later', '2026-02-30', '21:00', now))
+  check('so is a time that has passed', deluxeDrop('later', '2026-12-20', '13:59', now).problem?.includes('passed') === true && 'at' in deluxeDrop('later', '2026-12-20', '14:01', now))
 }
 
 const failed = results.filter((passed) => !passed).length

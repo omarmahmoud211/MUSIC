@@ -7,14 +7,16 @@ import { formatDuration } from '../../lib/songs.ts'
 import type { Track } from '../../lib/tracks.ts'
 import { card, SaveNote, StepLinks } from '../parts.tsx'
 import { CreditsEditor } from './Credits.tsx'
+import SongDeluxe from './SongDeluxe.tsx'
 import SongLook from './SongLook.tsx'
 import SongLoop from './SongLoop.tsx'
+import SongMixes from './SongMixes.tsx'
 import TrackOfRoute, { BackLink } from './TrackOfRoute.tsx'
 import { useSongFields } from './useSongFields.ts'
 
 // The page of one song of a release: its title, its featured artists, its
-// lyrics, its look (the visualizer and the loop video) and its credits. Later
-// steps add the rest here (other mixes).
+// lyrics, its mixes, its look (the visualizer and the loop video) and its
+// credits. A deluxe track also says when it comes out.
 
 const backLink = <BackLink to="../tracks">Tracks</BackLink>
 
@@ -86,6 +88,10 @@ function Editor({ track, number, count }: { track: Track; number: number; count:
           </Link>
         </div>
       </section>
+
+      {track.edition === 'deluxe' && <SongDeluxe track={track} />}
+
+      <SongMixes track={track} />
 
       <SongLook track={track} />
 

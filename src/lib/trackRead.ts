@@ -1,5 +1,6 @@
 import { explain, NO_SERVER } from './errors.ts'
 import { supabase } from './supabase.ts'
+import type { Edition } from './versionInfo.ts'
 import { isSetting, type VisualizerSetting } from './visualizer.ts'
 
 // Reading the tracks of a release. Kept apart from tracks.ts (the admin's
@@ -22,6 +23,23 @@ export interface Track {
   loopVideoPath: string | null
   // The visualizer the admin picked for the song, or "auto".
   visualizer: VisualizerSetting
+  // Part of the release as it came out, or added to it afterwards.
+  edition: Edition
+  // When a deluxe track came (or comes) out.
+  availableAt: string | null
+}
+
+// One mix of a song.
+export interface SongVersion {
+  id: string
+  songId: string
+  // The name the admin gave it, or nothing.
+  label: string
+  durationMs: number
+  audioPath: string
+  analysisPath: string | null
+  // When it was uploaded.
+  createdAt: string
 }
 
 // One request brings each track with its song and the song's current mix.
@@ -36,8 +54,10 @@ interface SongRow {
   version: { id: string; duration_ms: number; audio_path: string; analysis_path: string | null } | null
 }
 
-function toTrack(song: SongRow): Track {
+function toTrack(song: SongRow, edition: Edition = 'standard', availableAt: string | null = null): Track {
   return {
+    edition,
+    availableAt,
     songId: song.id,
     title: song.title,
     features: song.features,
@@ -50,17 +70,34 @@ function toTrack(song: SongRow): Track {
   }
 }
 
-// The tracks of a release, in order.
+// The tracks of a release, in order: the release as it came out first, then
+// the deluxe tracks.
 //
 // onlyOut: friends never receive a hidden track or one that comes later; the
 // admin does. With onlyOut the admin gets what friends get.
 export async function loadTracks(releaseId: string, onlyOut: boolean = false): Promise<Track[]> {
   if (!supabase) throw new Error(NO_SERVER)
-  let query = supabase.from('release_tracks').select(`position, song:songs!inner(${SONG_FIELDS})`).eq('release_id', releaseId)
+  let query = supabase.from('release_tracks').select(`position, edition, available_at, song:songs!inner(${SONG_FIELDS})`).eq('release_id', releaseId)
   if (onlyOut) query = query.eq('is_hidden', false).or(`available_at.is.null,available_at.lte."${new Date().toISOString()}"`)
-  const { data, error } = await query.order('position')
+  const { data, error } = await query.order('edition').order('position')
   if (error) throw explain(error, 'load the tracks')
-  return data.map((row) => toTrack(row.song))
+  return data.map((row) => toTrack(row.song, row.edition, row.available_at))
+}
+
+// Every mix of these songs that this person may hear, the oldest first. A
+// friend gets the mix that is current, and the older ones only where a
+// release shows them. The admin gets them all.
+export async function loadVersions(songIds: readonly string[]): Promise<SongVersion[]> {
+  if (!supabase) throw new Error(NO_SERVER)
+  if (songIds.length === 0) return []
+  const { data, error } = await supabase
+    .from('song_versions')
+    .select('id, song_id, label, duration_ms, audio_path, analysis_path, created_at')
+    .in('song_id', [...songIds])
+    .order('created_at')
+    .order('id')
+  if (error) throw explain(error, 'load the mixes')
+  return data.map((row) => ({ id: row.id, songId: row.song_id, label: row.label, durationMs: row.duration_ms, audioPath: row.audio_path, analysisPath: row.analysis_path, createdAt: row.created_at }))
 }
 
 // One song, or null when there is none with this id.

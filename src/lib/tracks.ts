@@ -4,7 +4,7 @@ import { loopPath } from './loopVideo.ts'
 import { listFiles, MEDIA_BUCKET, removeFiles } from './media.ts'
 import { SONG_TITLE_MAX } from './songs.ts'
 import { supabase } from './supabase.ts'
-import type { Track } from './trackRead.ts'
+import type { SongVersion, Track } from './trackRead.ts'
 import { uploadLarge } from './upload.ts'
 import type { VisualizerSetting } from './visualizer.ts'
 
@@ -13,7 +13,7 @@ import type { VisualizerSetting } from './visualizer.ts'
 // gives only the tracks that person may play.
 
 // Reading tracks is in trackRead.ts, which friends' screens use too.
-export { loadSong, loadTracks, type Track } from './trackRead.ts'
+export { loadSong, loadTracks, loadVersions, type SongVersion, type Track } from './trackRead.ts'
 
 // Where the two files of one mix of a song live.
 export interface SongPlace {
@@ -76,14 +76,16 @@ export async function removeLoopVideo(songId: string, path: string): Promise<voi
 }
 
 // Uploads a song and its analysis file to a new place and answers with that
-// place. The song is not on any release yet: registerTrack does that.
+// place. The song is not on any release yet: registerTrack does that. With
+// songId the files are a new mix of that song: registerMix makes them one.
 export async function uploadSong(
   file: Blob,
   prepared: PreparedSong,
   options: { onProgress?: (done: number) => void; signal?: AbortSignal } = {},
+  songId: string = crypto.randomUUID(),
 ): Promise<SongPlace> {
   if (!supabase) throw new Error(NO_SERVER)
-  const place = { songId: crypto.randomUUID(), versionId: crypto.randomUUID() }
+  const place = { songId, versionId: crypto.randomUUID() }
   try {
     await uploadLarge(audioPath(place), file, { contentType: 'audio/mpeg', cacheControl: KEEP_FOR_A_YEAR, ...options })
     const { error } = await supabase.storage
@@ -109,18 +111,91 @@ export async function discardSong(place: SongPlace): Promise<void> {
 
 // Makes an uploaded song the last track of a release. The database refuses
 // when the two files are not there.
-export async function registerTrack(releaseId: string, place: SongPlace, title: string, durationMs: number): Promise<Track> {
+//
+// deluxe: the release is already out, and the song is added to it as a deluxe
+// track that comes out at that moment (null: right away).
+export async function registerTrack(releaseId: string, place: SongPlace, title: string, durationMs: number, deluxe?: { at: string | null }): Promise<Track> {
   if (!supabase) throw new Error(NO_SERVER)
   const cut = title.slice(0, SONG_TITLE_MAX)
-  const { error } = await supabase.rpc('add_track', {
-    p_release_id: releaseId,
-    p_song_id: place.songId,
-    p_version_id: place.versionId,
-    p_title: cut,
-    p_duration_ms: durationMs,
-  })
+  const song = { p_release_id: releaseId, p_song_id: place.songId, p_version_id: place.versionId, p_title: cut, p_duration_ms: durationMs }
+  // Without a time the server takes the moment it is asked.
+  const { error } = deluxe ? await supabase.rpc('add_deluxe_track', deluxe.at ? { ...song, p_available_at: deluxe.at } : song) : await supabase.rpc('add_track', song)
   if (error) throw explain(error, 'add the track')
-  return { songId: place.songId, title: cut, features: [], versionId: place.versionId, durationMs, audioPath: audioPath(place), analysisPath: analysisPath(place), loopVideoPath: null, visualizer: 'auto' }
+  const track: Track = {
+    songId: place.songId,
+    title: cut,
+    features: [],
+    versionId: place.versionId,
+    durationMs,
+    audioPath: audioPath(place),
+    analysisPath: analysisPath(place),
+    loopVideoPath: null,
+    visualizer: 'auto',
+    edition: 'standard',
+    availableAt: null,
+  }
+  if (!deluxe) return track
+  // The server picked the moment when none was given: ask what it is.
+  const placed = await supabase.from('release_tracks').select('available_at').eq('release_id', releaseId).eq('song_id', place.songId).maybeSingle()
+  return { ...track, edition: 'deluxe', availableAt: placed.data?.available_at ?? deluxe.at ?? new Date().toISOString() }
+}
+
+// Moves the drop of a deluxe track. The database refuses for anyone but the
+// admin.
+export async function saveDropTime(releaseId: string, songId: string, at: string): Promise<string> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.from('release_tracks').update({ available_at: at }).eq('release_id', releaseId).eq('song_id', songId).select('available_at').single()
+  if (error) throw explain(error, 'save the drop time')
+  return data.available_at ?? at
+}
+
+// --- The mixes of a song --------------------------------------------------------------
+
+const toVersion = (place: SongPlace, label: string, durationMs: number): SongVersion => ({
+  id: place.versionId,
+  songId: place.songId,
+  label,
+  durationMs,
+  audioPath: audioPath(place),
+  analysisPath: analysisPath(place),
+  createdAt: new Date().toISOString(),
+})
+
+// Makes uploaded files a new mix of their song, and the mix friends hear
+// from now on. The database copies the lyrics of the mix before it.
+export async function registerMix(place: SongPlace, durationMs: number, label: string): Promise<SongVersion> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { error } = await supabase.rpc('add_version', { p_song_id: place.songId, p_version_id: place.versionId, p_duration_ms: durationMs, p_label: label })
+  if (error) throw explain(error, 'add the mix')
+  return toVersion(place, label, durationMs)
+}
+
+// Makes another mix of a song the one friends hear.
+export async function makeCurrent(songId: string, versionId: string): Promise<void> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { error } = await supabase.from('songs').update({ current_version_id: versionId }).eq('id', songId).select('id').single()
+  if (error) throw explain(error, 'change the mix')
+}
+
+export async function saveMixName(versionId: string, label: string): Promise<string> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.from('song_versions').update({ label }).eq('id', versionId).select('label').single()
+  if (error) throw explain(error, 'save the name')
+  return data.label
+}
+
+// Deletes an older mix for good, with its files. The mix friends hear cannot
+// be deleted. That is asked first, because the files go before the row does
+// (if deleting the files fails, the mix is still listed and can be deleted
+// again).
+export async function removeMix(songId: string, versionId: string): Promise<void> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const song = await supabase.from('songs').select('current_version_id').eq('id', songId).maybeSingle()
+  if (song.error) throw explain(song.error, 'delete the mix')
+  if (song.data?.current_version_id === versionId) throw new Error('This is the mix friends hear. Make another mix the current one first.')
+  await removeFiles(await listFiles(`songs/${songId}/${versionId}`, 0))
+  const { error } = await supabase.rpc('remove_version', { p_song_id: songId, p_version_id: versionId })
+  if (error) throw explain(error, 'delete the mix')
 }
 
 // Saves a new order. songIds is the whole tracklist, first track first.

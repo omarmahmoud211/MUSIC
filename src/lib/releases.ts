@@ -180,6 +180,15 @@ export async function saveShuffle(id: string, changes: Partial<Pick<Release, 'sh
   return data
 }
 
+// Whether friends can also hear the older mixes of this release's songs. The
+// database applies it each time a friend asks for a mix.
+export async function saveShowVersions(id: string, on: boolean): Promise<Release> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.from('releases').update({ show_versions: on }).eq('id', id).select().single()
+  if (error) throw explain(error, 'save the choice')
+  return data
+}
+
 // The line friends read on the countdown page. Empty takes it away.
 export async function saveTeaser(id: string, text: string): Promise<Release> {
   if (!supabase) throw new Error(NO_SERVER)

@@ -176,6 +176,12 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
                   <p className="truncate text-lg text-muted" dir="auto">
                     {track.features.length > 0 ? `feat. ${track.features.join(', ')}` : track.releaseTitle}
                   </p>
+                  {/* An older mix says which one it is. */}
+                  {track.mixName && (
+                    <p data-mix-name="" className="glass mt-2 inline-block max-w-full truncate rounded-full px-3 py-1 text-xs font-semibold" dir="auto">
+                      {track.mixName}
+                    </p>
+                  )}
                   {status === 'failed' && message && (
                     <p role="alert" className="mt-2 text-sm">
                       {message}

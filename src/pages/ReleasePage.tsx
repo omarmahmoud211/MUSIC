@@ -7,14 +7,16 @@ import Shell from '../components/Shell.tsx'
 import { useMediaLinks } from '../components/useMediaLinks.ts'
 import type { Credit } from '../lib/credits.ts'
 import { messageOf } from '../lib/errors.ts'
-import { knownRelease, loadPreview, loadReleaseView, type ReleaseView } from '../lib/library.ts'
+import { knownRelease, loadPreview, loadReleaseView, playedSongs, type ReleaseView } from '../lib/library.ts'
 import { mediaLinks } from '../lib/media.ts'
 import { typeLabel } from '../lib/releaseInfo.ts'
 import { creditLines, formatDuration, formatFeatures, formatTotal } from '../lib/songs.ts'
 import { ownDate } from '../lib/time.ts'
 import { markTourSeen, tourSeen } from '../lib/tour.ts'
 import { rollsCredits } from '../lib/tourInfo.ts'
+import type { Track } from '../lib/trackRead.ts'
 import { loadUpcoming, type Upcoming } from '../lib/upcoming.ts'
+import { byEdition, isNew, listMixes, mixCount, withMix, type NamedMix } from '../lib/versionInfo.ts'
 import { plural } from '../lib/words.ts'
 import { locks, player, playerTracks, usePlayer, useProgress } from '../player/app.ts'
 import { PlayingBars } from '../player/ui/parts.tsx'
@@ -26,6 +28,10 @@ import Tour from '../tour/Tour.tsx'
 // the buttons that play it, the tracks (tap one to play from there), and for
 // EPs and albums the full credits at the bottom. The first time a friend
 // opens it, the release's tour plays over it.
+//
+// Tracks added after the release came out stand under a Deluxe line, with a
+// NEW tag until the listener has played them. Where the release shows older
+// mixes, a song that has more than one says so and lists them.
 
 type Loaded =
   | { status: 'loading' }
@@ -142,6 +148,39 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
     return track?.releaseId === id ? track.songId : null
   })
   const sounding = usePlayer((state) => state.status === 'playing')
+  // The mix of that song that is on.
+  const mixOn = usePlayer((state) => {
+    const track = state.queue[state.index]
+    return track?.releaseId === id ? track.versionId : null
+  })
+  // The deluxe tracks this listener has played, once that is known.
+  const [played, setPlayed] = useState<Set<string> | null>(null)
+  useEffect(() => {
+    if (!view) return
+    const deluxe = view.tracks.filter((track) => track.edition === 'deluxe').map((track) => track.songId)
+    if (deluxe.length === 0) return
+    let cancelled = false
+    playedSongs(deluxe).then(
+      (found) => {
+        if (!cancelled) setPlayed(found)
+      },
+      () => {
+        // Not known: the tags show.
+        if (!cancelled) setPlayed(new Set())
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [view])
+  // The songs that were put on while this page was open: they are not new
+  // to the listener any more.
+  const [started, setStarted] = useState<string[]>([])
+  if (onNow && !started.includes(onNow)) setStarted([...started, onNow])
+  // The moment the page was opened, for telling how long a track has been out.
+  const [openedAt] = useState(() => Date.now())
+  // The song whose mixes are listed, if any.
+  const [mixesOf, setMixesOf] = useState<string | null>(null)
   const songLines = view ? view.songCredits.reduce((sum, song) => sum + song.credits.length, 0) : 0
   const hasRoll = view !== null && rollsCredits(view.release.type, view.credits.length, songLines)
   const playFrom = (songId: string) => {
@@ -151,6 +190,84 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
       const index = queue.findIndex((track) => track.songId === songId)
       if (index >= 0) player.playQueue(queue, { index })
     }
+  }
+  // Plays the release from one song on, with that song in the mix picked.
+  const playMix = (named: NamedMix<ReleaseView['mixes'][string][number]>) => {
+    if (!queue) return
+    if (named.mix.id === mixOn) {
+      player.toggle()
+      return
+    }
+    const next = named.current ? queue : withMix(queue, named.mix, named.name)
+    const index = next.findIndex((track) => track.songId === named.mix.songId)
+    if (index >= 0) player.playQueue(next, { index })
+  }
+  const groups = view ? byEdition(view.tracks) : null
+  const row = (track: Track, index: number) => {
+    const on = track.songId === onNow
+    const mixes = view?.mixes[track.songId]
+    const open = mixesOf === track.songId
+    const fresh = played !== null && isNew(track, played.has(track.songId) || started.includes(track.songId), openedAt)
+    return (
+      <li key={track.songId} data-track={track.songId} className="border-b border-ink/10 last:border-b-0">
+        <button
+          type="button"
+          onClick={() => playFrom(track.songId)}
+          disabled={!track.audioPath}
+          aria-current={on ? 'true' : undefined}
+          className="react react-soft flex w-full items-baseline gap-4 rounded-xl px-1 py-3.5 text-left"
+        >
+          <span className="flex w-6 shrink-0 justify-end text-sm text-muted tabular-nums">{on ? <PlayingBars moving={sounding} /> : index + 1}</span>
+          <span className={`min-w-0 flex-1 break-words ${on ? 'text-accent' : ''}`} dir="auto">
+            <span className="font-medium">{track.title}</span>
+            {track.features.length > 0 && <span className="text-muted"> feat. {formatFeatures(track.features)}</span>}
+          </span>
+          {fresh && (
+            <span data-new="" className="shrink-0 self-center rounded-full bg-accent px-2 py-0.5 text-[0.68rem] leading-4 font-bold text-on-accent">
+              NEW
+            </span>
+          )}
+          <span className="shrink-0 text-sm text-muted tabular-nums">{formatDuration(track.durationMs)}</span>
+        </button>
+        {mixes && (
+          <div className="flex flex-col gap-2 pb-3 pl-11">
+            <button
+              type="button"
+              data-mixes-toggle=""
+              aria-expanded={open}
+              onClick={() => setMixesOf(open ? null : track.songId)}
+              className="react glass self-start rounded-full px-3 py-1 text-xs font-semibold"
+            >
+              {mixCount(mixes.length)}
+            </button>
+            {open && (
+              <ul aria-label={`Mixes of ${track.title}`} data-mix-list="" className="fade-in flex flex-col">
+                {listMixes(mixes, track.versionId).map((named) => {
+                  const playing = named.mix.id === mixOn
+                  return (
+                    <li key={named.mix.id}>
+                      <button
+                        type="button"
+                        data-mix={named.mix.id}
+                        aria-current={playing ? 'true' : undefined}
+                        onClick={() => playMix(named)}
+                        className="react react-soft flex w-full items-baseline gap-3 rounded-xl px-2 py-2.5 text-left text-sm"
+                      >
+                        <span className={`min-w-0 flex-1 break-words font-medium ${playing ? 'text-accent' : ''}`} dir="auto">
+                          {named.name}
+                        </span>
+                        {named.current && <span className="shrink-0 text-xs text-muted">Current</span>}
+                        <span className="shrink-0 text-muted tabular-nums">{formatDuration(named.mix.durationMs)}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+      </li>
+    )
   }
 
   return (
@@ -277,29 +394,18 @@ function Page({ id, preview }: { id: string; preview: boolean }) {
             <h2 id="tracks-heading" className="sr-only">
               Tracks
             </h2>
-            <ol className="flex flex-col">
-              {view.tracks.map((track, index) => {
-                const on = track.songId === onNow
-                return (
-                  <li key={track.songId} className="border-b border-ink/10 last:border-b-0">
-                    <button
-                      type="button"
-                      onClick={() => playFrom(track.songId)}
-                      disabled={!track.audioPath}
-                      aria-current={on ? 'true' : undefined}
-                      className="react react-soft flex w-full items-baseline gap-4 rounded-xl px-1 py-3.5 text-left"
-                    >
-                      <span className="flex w-6 shrink-0 justify-end text-sm text-muted tabular-nums">{on ? <PlayingBars moving={sounding} /> : index + 1}</span>
-                      <span className={`min-w-0 flex-1 break-words ${on ? 'text-accent' : ''}`} dir="auto">
-                        <span className="font-medium">{track.title}</span>
-                        {track.features.length > 0 && <span className="text-muted"> feat. {formatFeatures(track.features)}</span>}
-                      </span>
-                      <span className="shrink-0 text-sm text-muted tabular-nums">{formatDuration(track.durationMs)}</span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ol>
+            <ol className="flex flex-col">{groups?.standard.map((track, index) => row(track, index))}</ol>
+            {groups && groups.deluxe.length > 0 && (
+              <>
+                <div data-deluxe-line="" className="mt-7 mb-1 flex items-center gap-3 px-1">
+                  <h3 className="text-sm font-bold text-accent">Deluxe</h3>
+                  <span aria-hidden="true" className="h-px flex-1 bg-ink/15" />
+                </div>
+                <ol start={groups.standard.length + 1} aria-label="Deluxe tracks" className="flex flex-col">
+                  {groups.deluxe.map((track, index) => row(track, groups.standard.length + index))}
+                </ol>
+              </>
+            )}
           </section>
         )}
 

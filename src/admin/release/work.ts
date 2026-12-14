@@ -29,6 +29,9 @@ const IDLE: SaveState = { status: 'idle' }
 export interface ReleaseWork {
   tracks: Tracklist
   uploads: TrackQueue<File>
+  // Adds songs to a release that is already out, as deluxe tracks that come
+  // out at that moment (null: right away).
+  addDeluxe(files: File[], at: string | null): void
   // Notes a new title or new featured artists for a song: shown at once,
   // saved a moment later.
   changeSong(songId: string, changes: SongChanges): void
@@ -83,10 +86,12 @@ export function createReleaseWork(releaseId: string, type: ReleaseType, showType
   // Songs whose last try ended without an answer from the server: they may or
   // may not be tracks already.
   const unsure = new WeakMap<File, SongPlace>()
+  // The files that were picked as deluxe tracks, with their drop time.
+  const deluxe = new WeakMap<File, { at: string | null }>()
 
   const register = async (file: File, place: SongPlace, durationMs: number): Promise<Track> => {
     try {
-      return await registerTrack(releaseId, place, titleFromFileName(file.name), durationMs)
+      return await registerTrack(releaseId, place, titleFromFileName(file.name), durationMs, deluxe.get(file))
     } catch (error) {
       // The answer may have been lost on its way back, so look before
       // deleting the files of what may be a track.
@@ -97,7 +102,9 @@ export function createReleaseWork(releaseId: string, type: ReleaseType, showType
         unsure.set(file, place)
         throw error
       }
-      if (track) return track
+      // A song looked up by itself does not say where it stands on the release.
+      const drop = deluxe.get(file)
+      if (track) return drop ? { ...track, edition: 'deluxe', availableAt: drop.at ?? new Date().toISOString() } : track
       await discardSong(place)
       throw error
     }
@@ -111,7 +118,8 @@ export function createReleaseWork(releaseId: string, type: ReleaseType, showType
       const track = await loadSong(earlier.songId)
       unsure.delete(file)
       if (track) {
-        await tracks.add(() => Promise.resolve(track))
+        const drop = deluxe.get(file)
+        await tracks.add(() => Promise.resolve(drop ? { ...track, edition: 'deluxe', availableAt: drop.at ?? new Date().toISOString() } : track))
         return
       }
       await discardSong(earlier)
@@ -130,7 +138,8 @@ export function createReleaseWork(releaseId: string, type: ReleaseType, showType
     const before = tracks.state().tracks.length
     await tracks.add(() => register(file, place, prepared.durationMs))
     const after = tracks.state().tracks.length
-    if (after !== before) countChanged(after - 1, after)
+    // A release that is out keeps its type, whatever is added to it.
+    if (after !== before && !deluxe.has(file)) countChanged(after - 1, after)
   }
 
   // One saver per song, kept for as long as the wizard is open, so that a
@@ -154,9 +163,15 @@ export function createReleaseWork(releaseId: string, type: ReleaseType, showType
     return saver
   }
 
+  const uploads = createTrackQueue<File>(addSong)
+
   return {
     tracks,
-    uploads: createTrackQueue<File>(addSong),
+    uploads,
+    addDeluxe(files, at) {
+      for (const file of files) deluxe.set(file, { at })
+      uploads.add(files)
+    },
     changeSong(songId, changes) {
       tracks.patch(songId, changes)
       saverOf(songId).change(changes)

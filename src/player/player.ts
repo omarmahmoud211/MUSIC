@@ -21,6 +21,9 @@ import { following, nextRepeat, playOrder, preceding, type Repeat } from './queu
 export interface PlayerTrack {
   songId: string
   versionId: string
+  // The name of the mix, when it is an older one and not the mix everybody
+  // hears.
+  mixName?: string | null
   title: string
   // Featured artists, shown in the title line.
   features: string[]

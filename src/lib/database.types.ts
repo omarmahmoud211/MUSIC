@@ -602,6 +602,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_deluxe_track: {
+        Args: {
+          p_available_at?: string
+          p_duration_ms: number
+          p_release_id: string
+          p_song_id: string
+          p_title: string
+          p_version_id: string
+        }
+        Returns: number
+      }
       add_track: {
         Args: {
           p_duration_ms: number
@@ -611,6 +622,15 @@ export type Database = {
           p_version_id: string
         }
         Returns: number
+      }
+      add_version: {
+        Args: {
+          p_duration_ms: number
+          p_label: string
+          p_song_id: string
+          p_version_id: string
+        }
+        Returns: undefined
       }
       delete_release: { Args: { p_release_id: string }; Returns: boolean }
       finish_onboarding: {
@@ -677,6 +697,10 @@ export type Database = {
       }
       remove_track: {
         Args: { p_release_id: string; p_song_id: string }
+        Returns: boolean
+      }
+      remove_version: {
+        Args: { p_song_id: string; p_version_id: string }
         Returns: boolean
       }
       reorder_tracks: {

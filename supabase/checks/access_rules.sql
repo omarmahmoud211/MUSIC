@@ -1372,6 +1372,176 @@ update public.releases set note_text = null where id = '00000000-0000-4000-b000-
 delete from public.tour_views where release_id::text like '00000000-0000-4000-b000-%';
 
 -- ---------------------------------------------------------------------------
+-- 3m. New mixes and deluxe tracks (step 3.5)
+-- ---------------------------------------------------------------------------
+-- One more release, out for everyone, with the shuffle lock on:
+--   b000-...41  an EP of two tracks (songs 41 and 42)
+-- Files are there for a second mix of song 41 (d000-...51), for half of a
+-- third (d000-...52 has no analysis file), and for three more songs (43, 44
+-- and 45) that become deluxe tracks.
+insert into public.releases (id, title, type, status, release_at, audience_mode, shuffle_lock, shuffle_lock_mode) values
+  ('00000000-0000-4000-b000-000000000041', 'Mixes and deluxe', 'ep', 'live', now() - interval '1 day', 'everyone', true, 'all_tracks');
+insert into public.songs (id, title)
+select ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'Song ' || n from generate_series(41, 42) as n;
+insert into public.song_versions (id, song_id, label, audio_path, duration_ms, lyrics, lyrics_plain)
+select ('00000000-0000-4000-d000-0000000000' || n)::uuid, ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'First',
+  'songs/00000000-0000-4000-c000-0000000000' || n || '/00000000-0000-4000-d000-0000000000' || n || '/audio.mp3', 180000,
+  '[{"t": 1, "text": "Hello"}]'::jsonb, 'Hello'
+from generate_series(41, 42) as n;
+update public.songs set current_version_id = replace(id::text, '-c000-', '-d000-')::uuid where id::text like '00000000-0000-4000-c000-00000000004%';
+insert into public.release_tracks (release_id, song_id, position) values
+  ('00000000-0000-4000-b000-000000000041', '00000000-0000-4000-c000-000000000041', 1),
+  ('00000000-0000-4000-b000-000000000041', '00000000-0000-4000-c000-000000000042', 2);
+insert into storage.objects (bucket_id, name) values
+  ('media', 'songs/00000000-0000-4000-c000-000000000041/00000000-0000-4000-d000-000000000041/audio.mp3'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000041/00000000-0000-4000-d000-000000000051/audio.mp3'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000041/00000000-0000-4000-d000-000000000051/analysis.json'),
+  ('media', 'songs/00000000-0000-4000-c000-000000000041/00000000-0000-4000-d000-000000000052/audio.mp3');
+insert into storage.objects (bucket_id, name)
+select 'media', 'songs/00000000-0000-4000-c000-0000000000' || n || '/00000000-0000-4000-d000-0000000000' || n || '/' || f
+from generate_series(43, 45) as n, (values ('audio.mp3'), ('analysis.json')) as files (f);
+
+-- Nobody but the admin may run the new functions.
+select pg_temp.check_as(p.who || ' cannot ' || f.n, p.uid, f.s, 'ERROR 42501')
+from (values
+  ('friend', '00000000-0000-4000-a000-000000000002'::uuid),
+  ('account without profile', '00000000-0000-4000-a000-000000000004'::uuid),
+  ('visitor', null::uuid)
+) as p (who, uid),
+(values
+  ('add a mix',
+   $$with x as (select public.add_version('00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000051', 200000, 'New')) select count(*) from x$$),
+  ('delete a mix',
+   $$select public.remove_version('00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000041')$$),
+  ('add a deluxe track',
+   $$select public.add_deluxe_track('00000000-0000-4000-b000-000000000041', '00000000-0000-4000-c000-000000000043', '00000000-0000-4000-d000-000000000043', 'Nope', 150000, null)$$)
+) as f (n, s);
+
+-- Deluxe tracks. Friend one has heard the first of the two tracks.
+select pg_temp.full_listen(71, 2, 41, 41, 30);
+
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('one of the two tracks heard: shuffle is locked', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(41),
+   '1 of 2, lock true/true, strict false, done false, number none'),
+  ('a deluxe track cannot be added to a draft', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.add_deluxe_track('00000000-0000-4000-b000-000000000004', '00000000-0000-4000-c000-000000000043', '00000000-0000-4000-d000-000000000043', 'Bonus', 150000, null)$$, 'ERROR P0001'),
+  ('nor to a release that does not exist', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.add_deluxe_track('00000000-0000-4000-b000-0000000000ff', '00000000-0000-4000-c000-000000000043', '00000000-0000-4000-d000-000000000043', 'Bonus', 150000, null)$$, 'ERROR P0001'),
+  ('nor without its files', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.add_deluxe_track('00000000-0000-4000-b000-000000000041', '00000000-0000-4000-c000-000000000046', '00000000-0000-4000-d000-000000000046', 'Bonus', 150000, null)$$, 'ERROR P0001'),
+  ('the refused calls added nothing', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.songs where id::text like '00000000-0000-4000-c000-00000000004%'$$, '2'),
+  ('the admin adds a deluxe track to a release that is out', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.add_deluxe_track('00000000-0000-4000-b000-000000000041', '00000000-0000-4000-c000-000000000043', '00000000-0000-4000-d000-000000000043', 'Bonus', 150000, null)$$, '3'),
+  ('it is marked deluxe and is out from that moment', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select edition || ' ' || (available_at = now()) from public.release_tracks where song_id = '00000000-0000-4000-c000-000000000043'$$, 'deluxe true'),
+  ('friends get it right away', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.songs where id = '00000000-0000-4000-c000-000000000043'$$, '1'),
+  ('a deluxe track can come later', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.add_deluxe_track('00000000-0000-4000-b000-000000000041', '00000000-0000-4000-c000-000000000044', '00000000-0000-4000-d000-000000000044', 'Later', 150000, now() + interval '1 day')$$, '4'),
+  ('it keeps its time', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select edition || ' ' || (available_at = now() + interval '1 day') from public.release_tracks where song_id = '00000000-0000-4000-c000-000000000044'$$, 'deluxe true'),
+  ('friends do not get it before then', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.songs where id = '00000000-0000-4000-c000-000000000044'$$, '0'),
+  ('nor the row that says it is coming', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.release_tracks where release_id = '00000000-0000-4000-b000-000000000041'$$, '3'),
+  ('a time that has passed counts as now', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.add_deluxe_track('00000000-0000-4000-b000-000000000041', '00000000-0000-4000-c000-000000000045', '00000000-0000-4000-d000-000000000045', 'Past', 150000, now() - interval '1 hour')$$, '5'),
+  ('its drop time is the moment it was added', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select available_at = now() from public.release_tracks where song_id = '00000000-0000-4000-c000-000000000045'$$, 'true'),
+  ('a deluxe track cannot lose its time', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.release_tracks set available_at = null where song_id = '00000000-0000-4000-c000-000000000044' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('a friend cannot move a drop time', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (update public.release_tracks set available_at = now() where song_id = '00000000-0000-4000-c000-000000000044' returning 1) select count(*) from x$$, '0'),
+  ('deluxe tracks are not counted: still one of two', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(41),
+   '1 of 2, lock true/true, strict false, done false, number none')
+) as t (n, u, s, e);
+
+-- Friend one hears the second standard track too.
+select pg_temp.full_listen(72, 2, 42, 41, 20);
+
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('the two standard tracks heard: the release is completed and shuffle opens, deluxe tracks unheard', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(41),
+   '2 of 2, lock true/false, strict false, done true, number 1'),
+  ('the admin moves the later track''s drop to now', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.release_tracks set available_at = now() where song_id = '00000000-0000-4000-c000-000000000044' returning 1) select count(*) from x$$, '1'),
+  ('friends get it then', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select count(*) from public.songs where id = '00000000-0000-4000-c000-000000000044'$$, '1'),
+  ('a deluxe track that comes out does not lock shuffle again', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.progress(41),
+   '2 of 2, lock true/false, strict false, done true, number 1'),
+  ('a friend who has not started still has two tracks to hear, not five', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.progress(41),
+   '0 of 2, lock true/true, strict false, done false, number none'),
+
+  -- New mixes.
+  ('a mix without its files is refused', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (select public.add_version('00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000059', 200000, 'New mix')) select count(*) from x$$, 'ERROR P0001'),
+  ('so is one with its sound but no analysis file', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (select public.add_version('00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000052', 200000, 'New mix')) select count(*) from x$$, 'ERROR P0001'),
+  ('and one for a song that does not exist', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (select public.add_version('00000000-0000-4000-c000-0000000000ff', '00000000-0000-4000-d000-000000000051', 200000, 'New mix')) select count(*) from x$$, 'ERROR P0001'),
+  ('a name of more than 60 letters is refused', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (select public.add_version('00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000051', 200000, repeat('x', 61))) select count(*) from x$$, 'ERROR 23514'),
+  ('the admin adds a mix', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (select public.add_version('00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000051', 200000, 'New mix')) select count(*) from x$$, '1'),
+  ('it is the mix friends hear from then on', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select right(current_version_id::text, 2) from public.songs where id = '00000000-0000-4000-c000-000000000041'$$, '51'),
+  ('it starts with the lyrics of the mix before it', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select label || ', ' || lyrics_plain || ', ' || jsonb_array_length(lyrics) from public.song_versions where id = '00000000-0000-4000-d000-000000000051'$$, 'New mix, Hello, 1'),
+  ('the same mix cannot be added twice', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (select public.add_version('00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000051', 200000, 'New mix')) select count(*) from x$$, 'ERROR 23505'),
+  ('the mix before it is kept', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select string_agg(right(id::text, 2), ',' order by id) from public.song_versions where song_id = '00000000-0000-4000-c000-000000000041'$$, '41,51'),
+  ('a friend gets the new mix only', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select string_agg(right(id::text, 2), ',' order by id) from public.song_versions where song_id = '00000000-0000-4000-c000-000000000041'$$, '51')
+) as t (n, u, s, e);
+
+select pg_temp.file_as('the new mix: friend one', '00000000-0000-4000-a000-000000000002',
+  'songs/00000000-0000-4000-c000-000000000041/00000000-0000-4000-d000-000000000051/audio.mp3', '1');
+select pg_temp.file_as('the mix before it: friend one', '00000000-0000-4000-a000-000000000002',
+  'songs/00000000-0000-4000-c000-000000000041/00000000-0000-4000-d000-000000000041/audio.mp3', '0');
+
+-- Friend two hears the new mix in full. Then the release starts showing older mixes.
+insert into public.listen_sessions (id, user_id, song_id, version_id, release_id, started_at, heard_ms, buckets, exit_ms, end_reason, is_play, is_full)
+values ('00000000-0000-4000-f000-000000000073', '00000000-0000-4000-a000-000000000003', '00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000051',
+  '00000000-0000-4000-b000-000000000041', now() - interval '5 minutes', 200000, array_fill(1::smallint, array[100]), 200000, 'finished', true, true);
+update public.releases set show_versions = true where id = '00000000-0000-4000-b000-000000000041';
+
+select pg_temp.file_as('once the release shows older mixes, the mix before it: friend one', '00000000-0000-4000-a000-000000000002',
+  'songs/00000000-0000-4000-c000-000000000041/00000000-0000-4000-d000-000000000041/audio.mp3', '1');
+
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('once the release shows older mixes, a friend gets both', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select string_agg(right(id::text, 2), ',' order by id) from public.song_versions where song_id = '00000000-0000-4000-c000-000000000041'$$, '41,51'),
+  ('a friend cannot pick the mix everybody hears', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (update public.songs set current_version_id = '00000000-0000-4000-d000-000000000041' where id = '00000000-0000-4000-c000-000000000041' returning 1) select count(*) from x$$, '0'),
+  ('the admin makes the first mix the current one again', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.songs set current_version_id = '00000000-0000-4000-d000-000000000041' where id = '00000000-0000-4000-c000-000000000041' returning 1) select count(*) from x$$, '1'),
+  ('a mix of another song cannot be made current', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.songs set current_version_id = '00000000-0000-4000-d000-000000000042' where id = '00000000-0000-4000-c000-000000000041' returning 1) select count(*) from x$$, 'ERROR 23503'),
+  ('the mix friends hear cannot be deleted', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.remove_version('00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000041')$$, 'ERROR P0001'),
+  ('an older mix can', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.remove_version('00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000051')$$, 'true'),
+  ('asking twice does no harm', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.remove_version('00000000-0000-4000-c000-000000000041', '00000000-0000-4000-d000-000000000051')$$, 'false'),
+  ('a mix cannot be deleted through another song', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select public.remove_version('00000000-0000-4000-c000-000000000042', '00000000-0000-4000-d000-000000000041')$$, 'false'),
+  ('the listens of the deleted mix stay with the song', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) || ' listens, ' || count(version_id) || ' with a mix' from public.listen_sessions where song_id = '00000000-0000-4000-c000-000000000041'$$, '2 listens, 1 with a mix'),
+  ('and still count for the friend who heard it', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select full_listens from public.song_totals where song_id = '00000000-0000-4000-c000-000000000041' and user_id = '00000000-0000-4000-a000-000000000003'$$, '1')
+) as t (n, u, s, e);
+
+-- The extra release, its songs and their files go again. Listens, totals and the completion go with them.
+delete from public.songs where id::text like '00000000-0000-4000-c000-00000000004%';
+delete from public.releases where id = '00000000-0000-4000-b000-000000000041';
+select set_config('storage.allow_delete_query', 'true', true);
+delete from storage.objects where bucket_id = 'media' and name like 'songs/00000000-0000-4000-c000-00000000004%';
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 
