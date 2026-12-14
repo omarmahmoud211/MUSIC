@@ -1040,6 +1040,7 @@ export type Database = {
         Args: { p_release_id: string; p_song_id: string }
         Returns: string
       }
+      keep_alive: { Args: Record<PropertyKey, never>; Returns: string }
       listen_dropoff: {
         Args: { p_release_id: string; p_song_id: string }
         Returns: {
@@ -1063,6 +1064,14 @@ export type Database = {
           song_id: string
           starts: number
           user_id: string
+        }[]
+      }
+      media_list: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          bytes: number
+          created_at: string
+          name: string
         }[]
       }
       net_check: { Args: Record<PropertyKey, never>; Returns: string }
@@ -1162,6 +1171,7 @@ export type Database = {
         Args: { p_release_id: string; p_song_id: string }
         Returns: undefined
       }
+      storage_usage: { Args: Record<PropertyKey, never>; Returns: Json }
       stub_shelf: {
         Args: { p_user_id: string }
         Returns: {

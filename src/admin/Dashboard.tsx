@@ -8,6 +8,7 @@ import { loadListenStats } from '../lib/stats.ts'
 import { totalsOf, type Totals } from '../lib/statsInfo.ts'
 import { cairoDateTime, timeLeft } from '../lib/time.ts'
 import { plural } from '../lib/words.ts'
+import Upkeep from './Upkeep.tsx'
 
 // The admin's first screen. Each later step adds its own card here (latest
 // release, next drop, storage used, unread notes). A card shows up only when
@@ -145,6 +146,8 @@ export default function Dashboard() {
           </span>
         </Link>
       )}
+
+      <Upkeep />
     </div>
   )
 }
