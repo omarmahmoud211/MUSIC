@@ -729,6 +729,202 @@ from (values
 ) as t (n, u, s, e);
 
 -- ---------------------------------------------------------------------------
+-- 3g. Counting listens (step 2.1)
+-- ---------------------------------------------------------------------------
+-- Sessions f000-...1 to ...5. Songs are 3 minutes long (180000 ms), so by the
+-- starting rules a play is 30000 ms heard and a full listen 144000 ms.
+-- Inside this one transaction the server's clock stands still, so the checks
+-- move a session's start back by hand where time has to pass.
+
+-- The starting rules, whatever an earlier check left behind.
+update public.settings set play_seconds = 30, full_listen_percent = 80, daily_full_listen_cap = 10;
+
+-- A report, as the app sends it: the whole state of the session.
+create function pg_temp.listen(p_session integer, p_song integer, p_version integer, p_release integer, p_heard integer, p_end text default null, p_parts integer default 100)
+returns text
+language sql
+as $f$
+  select format(
+    'select counts_as_play || '' / '' || counts_as_full from public.report_listen(%L, %L, %L, %L, %s, array_fill(1::smallint, array[%s]), %s, %L)',
+    '00000000-0000-4000-f000-' || lpad(p_session::text, 12, '0'),
+    '00000000-0000-4000-c000-' || lpad(p_song::text, 12, '0'),
+    '00000000-0000-4000-d000-' || lpad(p_version::text, 12, '0'),
+    '00000000-0000-4000-b000-' || lpad(p_release::text, 12, '0'),
+    p_heard, p_parts, p_heard, p_end
+  );
+$f$;
+
+-- What the totals say about one person and one song: plays / full listens / whether a first full listen is noted.
+create function pg_temp.totals(p_person integer, p_song integer)
+returns text
+language sql
+as $f$
+  select format(
+    'select coalesce((select t.plays || '' / '' || t.full_listens || '' / '' || (t.first_full_at is not null) from public.song_totals t where t.user_id = %L and t.song_id = %L), ''none'')',
+    '00000000-0000-4000-a000-' || lpad(p_person::text, 12, '0'),
+    '00000000-0000-4000-c000-' || lpad(p_song::text, 12, '0')
+  );
+$f$;
+
+-- Moves the start of a session back, as if that much time had passed.
+create function pg_temp.started_ago(p_session integer, p_ago interval)
+returns void
+language sql
+as $f$
+  update public.listen_sessions set started_at = now() - p_ago
+  where id = ('00000000-0000-4000-f000-' || lpad(p_session::text, 12, '0'))::uuid;
+$f$;
+
+-- Who may report, and for what.
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('visitor cannot report a listen', null::uuid, pg_temp.listen(1, 1, 1, 1, 0), 'ERROR 42501'),
+  ('an account without a profile cannot report a listen', '00000000-0000-4000-a000-000000000004'::uuid, pg_temp.listen(1, 1, 1, 1, 0), 'ERROR 42501'),
+  ('friend two cannot report a listen on a release they are not in', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.listen(1, 2, 2, 2, 0), 'ERROR 42501'),
+  ('a friend cannot report a listen on a release that has not dropped', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 3, 3, 3, 0), 'ERROR 42501'),
+  ('nor on a draft', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 4, 4, 4, 0), 'ERROR 42501'),
+  ('nor on a hidden track', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 5, 5, 1, 0), 'ERROR 42501'),
+  ('nor on a deluxe track before its own drop', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 6, 6, 1, 0), 'ERROR 42501'),
+  ('nor on an older mix the release does not show', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 11, 1, 0), 'ERROR 42501'),
+  ('nor on a song with a release it is not on', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 2, 2, 1, 0), 'ERROR 42501'),
+  ('nor with a mix of another song', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 2, 1, 0), 'ERROR 42501'),
+  ('a report without its hundred parts is refused', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 0, null, 99), 'ERROR 22023'),
+  ('negative heard time is refused', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, -1), 'ERROR 22023'),
+  ('a first report cannot bring more than 25 seconds with it', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 25001), 'ERROR 22023'),
+  ('after those refusals no listen exists', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.listen_sessions where id::text like '00000000-0000-4000-f000-%'$$, '0'),
+  ('friend one starts a listen: not a play yet', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 0), 'false / false'),
+  ('heard time ahead of the clock is refused', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 5001), 'ERROR 22023'),
+  ('5 seconds ahead is let through', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 5000), 'false / false')
+) as t (n, u, s, e);
+
+select pg_temp.started_ago(1, interval '40 seconds');
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('just under 30 seconds heard is not a play', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 29999), 'false / false'),
+  ('no totals yet', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.totals(2, 1), 'none'),
+  ('30 seconds heard is a play', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 30000), 'true / false'),
+  ('the totals count one play', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.totals(2, 1), '1 / 0 / false'),
+  ('heard time cannot go down', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 29000), 'ERROR 22023'),
+  ('friend two cannot report on friend one''s listen', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.listen(1, 1, 1, 1, 31000), 'ERROR 42501'),
+  ('a listen cannot change its song', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 2, 2, 2, 31000), 'ERROR 22023')
+) as t (n, u, s, e);
+
+select pg_temp.started_ago(1, interval '200 seconds');
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('just under 80% heard is not a full listen', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 143999), 'true / false'),
+  ('80% heard is a full listen', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 144000, 'finished'), 'true / true'),
+  ('the totals count one play and one full listen, and note the first', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.totals(2, 1), '1 / 1 / true'),
+  ('more reports of the same listen count nothing twice', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 150000, 'finished'), 'true / true'),
+  ('the totals are unchanged', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.totals(2, 1), '1 / 1 / true'),
+  ('heard time above 105% of the song is refused', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 189001, 'finished'), 'ERROR 22023'),
+  ('105% itself is let through', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(1, 1, 1, 1, 189000, 'finished'), 'true / true'),
+  ('the listen is saved as reported: heard time, where it stood (never past the end), how it ended, its parts', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select heard_ms || ' / ' || exit_ms || ' / ' || end_reason::text || ' / ' || cardinality(buckets) || ' / ' || (last_report_at = now()) || ' / ' || (user_id = '00000000-0000-4000-a000-000000000002')
+     from public.listen_sessions where id = '00000000-0000-4000-f000-000000000001'$$, '189000 / 180000 / finished / 100 / true / true'),
+
+  -- Who reads what.
+  ('friend one reads their own listen', '00000000-0000-4000-a000-000000000002'::uuid, $$select count(*) from public.listen_sessions$$, '1'),
+  ('and their own totals', '00000000-0000-4000-a000-000000000002'::uuid, $$select count(*) from public.song_totals$$, '1'),
+  ('friend two reads no listens of friend one', '00000000-0000-4000-a000-000000000003'::uuid, $$select count(*) from public.listen_sessions$$, '0'),
+  ('and no totals', '00000000-0000-4000-a000-000000000003'::uuid, $$select count(*) from public.song_totals$$, '0'),
+  ('the admin reads everyone''s listens', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.listen_sessions where id::text like '00000000-0000-4000-f000-%'$$, '1'),
+  ('and totals', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.song_totals where user_id::text like '00000000-0000-4000-a000-%'$$, '1'),
+  ('an account without a profile reads none', '00000000-0000-4000-a000-000000000004'::uuid,
+   $$select (select count(*) from public.listen_sessions) + (select count(*) from public.song_totals)$$, '0'),
+  ('visitor is refused the listens', null::uuid, $$select count(*) from public.listen_sessions$$, 'ERROR 42501'),
+  ('and the totals', null::uuid, $$select count(*) from public.song_totals$$, 'ERROR 42501'),
+
+  -- Nobody writes around report_listen.
+  ('a friend cannot add a listen by hand', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (insert into public.listen_sessions (id, user_id, song_id, buckets, heard_ms, is_play, is_full)
+       values ('00000000-0000-4000-f000-000000000099', '00000000-0000-4000-a000-000000000002', '00000000-0000-4000-c000-000000000001', array_fill(1::smallint, array[100]), 180000, true, true) returning 1)
+     select count(*) from x$$, 'ERROR 42501'),
+  ('nor change one', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (update public.listen_sessions set is_full = true returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('nor delete one', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (delete from public.listen_sessions returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('nor change their totals', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (update public.song_totals set full_listens = 99 returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('nor add totals', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (insert into public.song_totals (user_id, song_id, plays, full_listens)
+       values ('00000000-0000-4000-a000-000000000002', '00000000-0000-4000-c000-000000000002', 9, 9) returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('the admin cannot write listens by hand either', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.listen_sessions set is_full = false returning 1) select count(*) from x$$, 'ERROR 42501')
+) as t (n, u, s, e);
+
+-- The daily limit, set to one full listen per song for a moment.
+update public.settings set daily_full_listen_cap = 1;
+select pg_temp.check_as('friend one starts the song again: a new listen', '00000000-0000-4000-a000-000000000002', pg_temp.listen(2, 1, 1, 1, 0), 'false / false');
+select pg_temp.started_ago(2, interval '200 seconds');
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('past the daily limit a listen is still a play, but not a counted full listen', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(2, 1, 1, 1, 150000), 'true / false'),
+  ('the totals: two plays, one full listen', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.totals(2, 1), '2 / 1 / true')
+) as t (n, u, s, e);
+
+-- A full listen from another day does not use up today's limit.
+select pg_temp.started_ago(1, interval '2 days');
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('yesterday''s full listens do not count against today', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(2, 1, 1, 1, 151000, 'finished'), 'true / true'),
+  ('the totals: two plays, two full listens', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.totals(2, 1), '2 / 2 / true'),
+  ('the limit is per person: friend two starts their own listen', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.listen(3, 1, 1, 1, 0), 'false / false')
+) as t (n, u, s, e);
+
+-- Changed rules count for listens from now on. What already counted stays.
+update public.settings set play_seconds = 60, full_listen_percent = 100;
+select pg_temp.started_ago(3, interval '300 seconds');
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('with the play rule at 60 seconds, 59.999 is not a play', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.listen(3, 1, 1, 1, 59999), 'false / false'),
+  ('60 seconds is', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.listen(3, 1, 1, 1, 60000), 'true / false'),
+  ('with the full-listen rule at 100%, just under 98% is not a full listen', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.listen(3, 1, 1, 1, 176399), 'true / false'),
+  ('98% is: the last instants of a song are never reported', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.listen(3, 1, 1, 1, 176400, 'finished'), 'true / true'),
+  ('friend two''s totals', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.totals(3, 1), '1 / 1 / true'),
+  ('listens counted under the old rules still count', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select string_agg(is_play || '/' || is_full, ', ' order by id) from public.listen_sessions where user_id = '00000000-0000-4000-a000-000000000002'$$, 'true/true, true/true'),
+  ('and so do their totals', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.totals(2, 1), '2 / 2 / true')
+) as t (n, u, s, e);
+
+-- A song shorter than the play rule: (nearly) all of it is a play.
+update public.settings set play_seconds = 30, full_listen_percent = 95, daily_full_listen_cap = 10;
+update public.song_versions set duration_ms = 20000 where id = '00000000-0000-4000-d000-000000000002';
+select pg_temp.check_as('a first report of a short song cannot bring more than a quarter of it (plus the 5 seconds)', '00000000-0000-4000-a000-000000000002', pg_temp.listen(6, 2, 2, 2, 10001), 'ERROR 22023');
+select pg_temp.check_as('so nobody claims a whole short song in one go', '00000000-0000-4000-a000-000000000002', pg_temp.listen(6, 2, 2, 2, 20000, 'finished'), 'ERROR 22023');
+select pg_temp.check_as('friend one starts a 20-second song', '00000000-0000-4000-a000-000000000002', pg_temp.listen(4, 2, 2, 2, 0), 'false / false');
+select pg_temp.started_ago(4, interval '30 seconds');
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('just under 90% of a short song is not a play', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(4, 2, 2, 2, 17999), 'false / false'),
+  ('90% of it is', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(4, 2, 2, 2, 18000), 'true / false'),
+  ('and 95%, the rule for a moment, is a full listen', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(4, 2, 2, 2, 19000, 'finished'), 'true / true'),
+  ('more than 105% of the short song is refused', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.listen(4, 2, 2, 2, 21001, 'finished'), 'ERROR 22023'),
+  ('totals are kept per song', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.totals(2, 2), '1 / 1 / true')
+) as t (n, u, s, e);
+
+-- A full listen is always a play, also when the full-listen rule is the lower one.
+update public.settings set full_listen_percent = 10;
+select pg_temp.check_as('with the full-listen rule at 10%, 18 seconds of a 3-minute song is a full listen and so a play', '00000000-0000-4000-a000-000000000003', pg_temp.listen(5, 1, 1, 1, 18000), 'true / true');
+
+-- A listen that went to the background and came back.
+update public.settings set full_listen_percent = 80;
+select pg_temp.check_as(n, u, s, e)
+from (values
+  ('a listen marked closed can go on', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.listen(5, 1, 1, 1, 19000, 'closed'), 'true / true'),
+  ('and is open again at its next report', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.listen(5, 1, 1, 1, 20000), 'true / true'),
+  ('its end is empty again', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select coalesce(end_reason::text, 'still going') || ' / ' || heard_ms from public.listen_sessions where id = '00000000-0000-4000-f000-000000000005'$$, 'still going / 20000')
+) as t (n, u, s, e);
+
+-- Back to the starting rules.
+update public.settings set play_seconds = 30, full_listen_percent = 80, daily_full_listen_cap = 10;
+update public.song_versions set duration_ms = 180000 where id = '00000000-0000-4000-d000-000000000002';
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

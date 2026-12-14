@@ -1,7 +1,7 @@
 // Checks the app's own maths and helpers, with made-up input: color
 // conversion, the five-color palette, the blur, saving-by-itself, telling an
 // MP3 from other files, the audio analysis file, song titles and lengths, the
-// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times and the install guide. No server is contacted
+// tracklist, the upload queue, the release themes, the player, the lyrics, the drop times, the install guide and the counting of listens. No server is contacted
 // and nothing is uploaded.
 //
 // Run it with:   npm run logic:check
@@ -59,6 +59,7 @@ import { createTracklist } from '../../src/lib/tracklist.ts'
 import { createTrackQueue } from '../../src/lib/trackQueue.ts'
 import { plural } from '../../src/lib/words.ts'
 import { clock } from '../../src/player/clock.ts'
+import { createListens, SEND_TRIES } from '../../src/player/listens.ts'
 import { CANNOT_PLAY, createPlayer, NOT_AVAILABLE } from '../../src/player/player.ts'
 import { following, nextRepeat, playOrder, preceding, upNext } from '../../src/player/queue.ts'
 import { wavFile } from './lib/songs.mjs'
@@ -1137,6 +1138,85 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
     sound.sounds()
     check('the play button then starts it', state().status === 'playing' && sound.plays === 2)
   }
+
+  // What the player tells the counter of listens (step 2.1).
+  {
+    const calls = []
+    const listens = {
+      begin: (track) => calls.push(`begin ${track.songId}`),
+      time: (seconds, sounding) => calls.push(`time ${seconds} ${sounding}`),
+      jumped: () => calls.push('jumped'),
+      paused: () => calls.push('paused'),
+      finished: () => calls.push('finished'),
+      stop: () => calls.push('stop'),
+    }
+    const moves = () => calls.filter((call) => !call.startsWith('time'))
+    const sound = fakeSound()
+    const player = createPlayer({ sound, links: fakeLinks(), listens })
+    player.playQueue(three)
+    await tick()
+    check('choosing a song begins a pass through it', show(calls) === show(['begin song-0']), show(calls))
+    sound.sounds()
+    sound.currentTime = 1
+    sound.emit('timeupdate')
+    check('every move of the song’s clock is passed on, with whether it sounds', calls.at(-1) === 'time 1 true', calls.at(-1))
+    player.seek(60)
+    check('a seek is announced before the clock jumps', calls.at(-1) === 'jumped' && sound.currentTime === 60, calls.at(-1))
+    player.pause()
+    check('a pause is passed on', calls.at(-1) === 'paused', calls.at(-1))
+    sound.emit('timeupdate')
+    check('a clock that moves while paused is passed on as silent', calls.at(-1) === 'time 60 false', calls.at(-1))
+    player.play()
+    sound.sounds()
+
+    calls.length = 0
+    sound.currentTime = 75
+    sound.emit('timeupdate')
+    sound.emit('error')
+    sound.emit('timeupdate')
+    await tick()
+    sound.sounds()
+    check('trying a song again after a dropped connection is the same pass', show(calls) === show(['time 75 true']), show(calls))
+
+    calls.length = 0
+    sound.finish()
+    await tick()
+    check('a song that ends is finished, and the next one begins', show(moves()) === show(['finished', 'begin song-1']), show(calls))
+    sound.sounds()
+    calls.length = 0
+    player.next()
+    await tick()
+    check('Next begins the following song', show(calls) === show(['begin song-2']), show(calls))
+    sound.sounds()
+    sound.currentTime = 10
+    calls.length = 0
+    player.previous()
+    check('Previous back to the start of a song is a jump, not a new pass', show(calls) === show(['jumped']), show(calls))
+    player.previous()
+    await tick()
+    check('Previous to the song before begins that one', show(calls) === show(['jumped', 'begin song-1']), show(calls))
+    sound.sounds()
+    player.cycleRepeat()
+    player.cycleRepeat()
+    calls.length = 0
+    sound.finish()
+    await tick()
+    check('with repeat one, the song playing again is a new pass', show(moves()) === show(['finished', 'begin song-1']), show(calls))
+    player.stop()
+    check('stop is passed on', calls.includes('stop'), show(calls))
+
+    const alone = fakeSound()
+    const single = createPlayer({ sound: alone, links: fakeLinks(), listens })
+    single.playQueue([three[0]])
+    await tick()
+    alone.sounds()
+    calls.length = 0
+    alone.finish()
+    check('the last song of the queue just finishes', show(moves()) === show(['finished']), show(calls))
+    single.play()
+    await tick()
+    check('playing it again after its end is a new pass', show(moves()) === show(['finished', 'begin song-0']), show(calls))
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1254,6 +1334,227 @@ const loudestBand = (levels) => levels.indexOf(Math.max(...levels))
   check('a name must have something in it and fit', nameProblem('') !== null && nameProblem('   ') !== null && nameProblem('Sam') === null && nameProblem(' عمر ') === null && nameProblem('x'.repeat(NAME_MAX)) === null && nameProblem('x'.repeat(NAME_MAX + 1)) !== null)
   check('there are faces and colors to choose from, each one once, each with a name', AVATAR_EMOJI.length === 24 && new Set(AVATAR_EMOJI.map((choice) => choice.emoji)).size === 24 && AVATAR_EMOJI.every((choice) => choice.name !== '' && choice.emoji.length <= 16) && AVATAR_COLORS.length === 10 && new Set(AVATAR_COLORS.map((choice) => choice.color)).size === 10 && AVATAR_COLORS.every((choice) => /^#[0-9a-f]{6}$/.test(choice.color) && choice.name !== ''))
   check('the starting avatar of a new account is among the choices', AVATAR_EMOJI.some((choice) => choice.emoji === '🎧') && AVATAR_COLORS.some((choice) => choice.color === '#7c3aed'))
+}
+
+// ---------------------------------------------------------------------------
+// Counting listens (step 2.1): the counter run with a stand-in clock and a
+// stand-in server.
+{
+  const show = (value) => JSON.stringify(value)
+  const pass = () => new Promise((resolve) => setImmediate(resolve))
+  // A song of 200 seconds: each hundredth of it is 2 seconds long.
+  const track = { songId: 'song', versionId: 'mix', releaseId: 'release', durationMs: 200_000 }
+  const setUp = () => {
+    const world = { at: 1_000_000, sent: [], volume: 1, ids: 0, answer: { play: false, full: false }, fulls: [] }
+    world.listens = createListens({
+      now: () => world.at,
+      newId: () => `listen-${++world.ids}`,
+      volume: () => world.volume,
+      send: async (report, leaving) => {
+        world.sent.push({ ...report, leaving })
+        return typeof world.answer === 'function' ? world.answer(report) : world.answer
+      },
+      onFull: (heard) => world.fulls.push(heard.songId),
+    })
+    // The song sounds from `from` seconds on for `seconds`, its clock moving four times a second.
+    world.play = async (from, seconds) => {
+      for (let step = 0; step <= seconds * 4; step++) {
+        if (step > 0) world.at += 250
+        world.listens.time(from + step / 4, true)
+        await pass()
+      }
+    }
+    world.last = () => world.sent.at(-1)
+    return world
+  }
+
+  {
+    const w = setUp()
+    w.listens.begin(track)
+    w.listens.time(0, false)
+    w.listens.paused()
+    await pass()
+    check('nothing is reported before the song sounds', w.sent.length === 0)
+    await w.play(0, 10)
+    check(
+      'the moment it sounds the server is told, with nothing heard yet',
+      w.sent.length === 1 &&
+        show({ ...w.sent[0], buckets: 0 }) === show({ sessionId: 'listen-1', songId: 'song', versionId: 'mix', releaseId: 'release', heardMs: 0, buckets: 0, exitMs: 0, end: null, leaving: false }) &&
+        w.sent[0].buckets.length === 100 &&
+        w.sent[0].buckets.every((part) => part === 0),
+      show(w.sent),
+    )
+    await w.play(10, 4.75)
+    check('then nothing for 15 seconds', w.sent.length === 1)
+    await w.play(14.75, 1.25)
+    check('after 15 seconds a report goes out with what was heard so far', w.sent.length === 2 && w.last().heardMs === 15000 && w.last().exitMs === 15000 && w.last().end === null, show(w.last()))
+    check('its parts say which hundredths of the song were heard', show(w.last().buckets.slice(0, 9)) === show([1, 1, 1, 1, 1, 1, 1, 1, 0]) && w.last().buckets.slice(9).every((part) => part === 0), show(w.last().buckets))
+    w.listens.paused()
+    await pass()
+    check('a pause reports at once', w.sent.length === 3 && w.last().heardMs === 16000, show(w.last()))
+    w.listens.paused()
+    await pass()
+    check('and nothing is said twice', w.sent.length === 3)
+
+    // A seek while paused, a minute later, then playing on from there.
+    w.at += 60_000
+    w.listens.jumped()
+    w.listens.time(100, false)
+    w.at += 250
+    w.listens.time(100, false)
+    await w.play(100, 4)
+    w.listens.paused()
+    await pass()
+    check('a jump in the song adds nothing, only what plays after it', w.last().heardMs === 20000 && w.last().exitMs === 104000 && show(w.last().buckets.slice(49, 53)) === show([0, 1, 1, 0]), show(w.last()))
+
+    w.volume = 0
+    await w.play(104, 3)
+    w.volume = 1
+    w.at += 250
+    w.listens.time(109, true)
+    await w.play(109, 1)
+    w.listens.paused()
+    await pass()
+    check('nothing is heard with the volume at zero, and a clock that leaps counts nothing', w.last().heardMs === 21000 && w.last().exitMs === 110000, show(w.last()))
+
+    w.at += 30_000
+    w.listens.time(110.25, true)
+    await w.play(110.25, 1)
+    w.listens.paused()
+    await pass()
+    check('the first step after a long silence counts nothing', w.last().heardMs === 22000, show(w.last()))
+
+    w.listens.finished()
+    await pass()
+    check('the end of the song closes the session as finished, at the end of the song', w.last().end === 'finished' && w.last().exitMs === 200000 && w.last().heardMs === 22000 && w.last().sessionId === 'listen-1', show(w.last()))
+    const count = w.sent.length
+    w.listens.time(0, true)
+    w.listens.paused()
+    w.listens.finished()
+    await pass()
+    check('after that the session says no more', w.sent.length === count)
+
+    w.listens.begin(track)
+    await w.play(0, 2)
+    check('playing the song again is a new session', w.sent.length === count + 1 && w.last().sessionId === 'listen-2' && w.last().heardMs === 0, show(w.last()))
+    w.listens.begin({ ...track, songId: 'other' })
+    await pass()
+    check('moving on to another song closes it as skipped, with what was heard', w.sent.length === count + 2 && w.last().sessionId === 'listen-2' && w.last().end === 'skipped' && w.last().heardMs === 2000, show(w.last()))
+    w.listens.begin(track)
+    w.listens.begin({ ...track, songId: 'other' })
+    await pass()
+    check('a song that never sounded leaves no session', w.sent.length === count + 2)
+    check('every report carries whole numbers the server accepts', w.sent.every((report) => Number.isInteger(report.heardMs) && Number.isInteger(report.exitMs) && report.buckets.length === 100 && report.buckets.every((part) => Number.isInteger(part) && part >= 0)))
+  }
+
+  {
+    const w = setUp()
+    w.listens.begin(track)
+    await w.play(0, 5)
+    w.listens.hidden()
+    await pass()
+    check('going to the background reports at once, as closed, with a request that outlives the page', w.sent.length === 2 && w.last().end === 'closed' && w.last().leaving === true && w.last().heardMs === 5000, show(w.last()))
+    w.listens.hidden()
+    await pass()
+    check('once', w.sent.length === 2)
+    await w.play(5, 16)
+    check('music that plays on in the background keeps reporting, still as closed', w.sent.length === 3 && w.last().end === 'closed' && w.last().leaving === false && w.last().heardMs === 20000, show(w.last()))
+    w.listens.shown()
+    await w.play(21, 15)
+    check('back in front the session is open again', w.sent.length === 4 && w.last().end === null && w.last().heardMs === 35000, show(w.last()))
+    w.listens.stop()
+    await pass()
+    check('logging out closes the session', w.sent.length === 5 && w.last().end === 'closed' && w.last().leaving === true && w.last().heardMs === 36000, show(w.last()))
+  }
+
+  {
+    const w = setUp()
+    w.listens.begin({ ...track, durationMs: 10_000 })
+    for (let round = 0; round < 3; round++) {
+      w.listens.jumped()
+      await w.play(0, 9.75)
+    }
+    w.listens.paused()
+    await pass()
+    check('counting stops just above the length of the song (the server refuses more than 105%)', w.last().heardMs === 10400 && Math.max(...w.last().buckets) === 2, show(w.last()))
+  }
+
+  {
+    // Songs whose hundredths are no round numbers, entered exactly on the edge of each one.
+    let fine = true
+    for (const durationMs of [18_181, 12_121, 187_333, 200_000]) {
+      const w = setUp()
+      w.listens.begin({ ...track, durationMs })
+      w.listens.time(0, true)
+      for (let part = 1; part < 100; part++) {
+        const edge = (part * durationMs) / 100 / 1000
+        w.listens.jumped()
+        w.listens.time(edge, true)
+        w.at += 100
+        w.listens.time(edge + 0.1, true)
+      }
+      w.listens.paused()
+      await pass()
+      // 99 stretches of a tenth of a second, one at the start of each part but the first.
+      if (Math.abs(w.last().heardMs - 9900) > 1 || w.last().buckets[0] !== 0 || w.last().buckets.reduce((sum, part) => sum + part, 0) > 99) fine = false
+    }
+    check('a place exactly on the edge between two parts of a song is counted like any other', fine)
+  }
+
+  {
+    const w = setUp()
+    w.answer = 'retry'
+    w.listens.begin(track)
+    await w.play(0, 1)
+    check('a report that cannot be sent waits', w.sent.length === 1)
+    await w.play(1, 4.5)
+    check('and is tried again after 5 seconds', w.sent.length === 2 && w.last().heardMs === 0, show(w.sent.length))
+    w.listens.paused()
+    await pass()
+    check('a newer report of the same session takes its place', w.sent.length === 3 && w.last().heardMs === 5500, show(w.last()))
+    w.answer = { play: true, full: false }
+    w.listens.flush()
+    await pass()
+    check('back on the network it goes out', w.sent.length === 4 && w.last().heardMs === 5500)
+    w.listens.flush()
+    await pass()
+    check('and only once', w.sent.length === 4)
+    w.answer = 'retry'
+    w.listens.finished()
+    await pass()
+    for (let again = 0; again < 10; again++) {
+      w.listens.flush()
+      await pass()
+    }
+    check('after five tries a report is given up', w.sent.length === 4 + SEND_TRIES, w.sent.length)
+  }
+
+  {
+    const w = setUp()
+    w.answer = 'refused'
+    w.listens.begin(track)
+    await w.play(0, 1)
+    w.listens.flush()
+    await pass()
+    check('what the server refuses is not sent again', w.sent.length === 1)
+  }
+
+  {
+    const w = setUp()
+    let release = () => undefined
+    w.answer = () => new Promise((resolve) => (release = resolve))
+    w.listens.begin(track)
+    await w.play(0, 1)
+    w.listens.paused()
+    await pass()
+    check('reports go out one at a time', w.sent.length === 1)
+    release({ play: true, full: true })
+    await pass()
+    check('the next one follows the answer', w.sent.length === 2 && w.last().heardMs === 1000, show(w.sent.length))
+    release({ play: true, full: true })
+    await pass()
+    check('the first full listen of a session is announced, once', show(w.fulls) === show(['song']), show(w.fulls))
+  }
 }
 
 const failed = results.filter((passed) => !passed).length

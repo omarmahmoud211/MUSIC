@@ -1,7 +1,9 @@
 import { useStore } from 'zustand'
 import type { LibraryRelease } from '../lib/library.ts'
+import { sendListen } from '../lib/listens.ts'
 import { forgetMediaLink, knownMediaLink, mediaLinks } from '../lib/media.ts'
 import type { Track } from '../lib/trackRead.ts'
+import { createListens } from './listens.ts'
 import { connectLockScreen } from './lockScreen.ts'
 import { createPlayer, type PlayerState, type PlayerTrack } from './player.ts'
 
@@ -12,10 +14,39 @@ import { createPlayer, type PlayerState, type PlayerTrack } from './player.ts'
 const sound = new Audio()
 sound.preload = 'auto'
 
+// An id nobody else will make. Older phones lack the ready-made one.
+function newId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+// Counts how much of each song is really heard, and tells the server.
+const listens = createListens({
+  now: () => Date.now(),
+  newId,
+  volume: () => (sound.muted ? 0 : sound.volume),
+  send: sendListen,
+})
+
 export const player = createPlayer({
   sound,
   links: { known: knownMediaLink, get: mediaLinks, forget: forgetMediaLink },
+  listens,
 })
+
+// In the background the app may be closed without another word, so what was
+// heard so far is sent the moment it goes there.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') listens.hidden()
+  else listens.shown()
+})
+window.addEventListener('pagehide', () => listens.hidden())
+// Back on the network: what could not be sent goes out now.
+window.addEventListener('online', () => listens.flush())
 
 connectLockScreen(player, sound)
 

@@ -106,6 +106,84 @@ export type Database = {
           },
         ]
       }
+      listen_sessions: {
+        Row: {
+          buckets: number[]
+          end_reason: Database["public"]["Enums"]["listen_end"] | null
+          exit_ms: number
+          heard_ms: number
+          id: string
+          is_full: boolean
+          is_play: boolean
+          last_report_at: string
+          release_id: string | null
+          song_id: string
+          started_at: string
+          user_id: string
+          version_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          buckets: number[]
+          end_reason?: Database["public"]["Enums"]["listen_end"] | null
+          exit_ms?: number
+          heard_ms?: number
+          id: string
+          is_full?: boolean
+          is_play?: boolean
+          last_report_at?: string
+          release_id?: string | null
+          song_id: string
+          started_at?: string
+          user_id: string
+          version_id?: string | null
+        }
+        Update: {
+          buckets?: number[]
+          end_reason?: Database["public"]["Enums"]["listen_end"] | null
+          exit_ms?: number
+          heard_ms?: number
+          id?: string
+          is_full?: boolean
+          is_play?: boolean
+          last_report_at?: string
+          release_id?: string | null
+          song_id?: string
+          started_at?: string
+          user_id?: string
+          version_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "listen_sessions_release_id_fkey"
+            columns: ["release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listen_sessions_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listen_sessions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listen_sessions_version_fkey"
+            columns: ["song_id", "version_id"]
+            isOneToOne: false
+            referencedRelation: "song_versions"
+            referencedColumns: ["song_id", "id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           avatar_color: string
@@ -318,6 +396,46 @@ export type Database = {
         }
         Relationships: []
       }
+      song_totals: {
+        Row: {
+          first_full_at: string | null
+          full_listens: number
+          plays: number
+          song_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          first_full_at?: string | null
+          full_listens?: number
+          plays?: number
+          song_id: string
+          user_id: string
+        }
+        Update: {
+          first_full_at?: string | null
+          full_listens?: number
+          plays?: number
+          song_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "song_totals_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "song_totals_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       song_versions: {
         Row: {
           analysis_path: string | null
@@ -454,6 +572,22 @@ export type Database = {
         Args: { p_release_id: string; p_song_ids: string[] }
         Returns: undefined
       }
+      report_listen: {
+        Args: {
+          p_buckets: number[]
+          p_end_reason?: Database["public"]["Enums"]["listen_end"]
+          p_exit_ms: number
+          p_heard_ms: number
+          p_release_id: string
+          p_session_id: string
+          p_song_id: string
+          p_version_id: string
+        }
+        Returns: {
+          counts_as_full: boolean
+          counts_as_play: boolean
+        }[]
+      }
       schedule_release: {
         Args: { p_release_at: string; p_release_id: string }
         Returns: string
@@ -483,6 +617,7 @@ export type Database = {
     Enums: {
       audience_mode: "everyone" | "selected"
       invite_kind: "invite" | "reset"
+      listen_end: "finished" | "skipped" | "closed"
       release_status: "draft" | "scheduled" | "live"
       release_type: "single" | "ep" | "album"
       shuffle_lock_mode: "all_tracks" | "in_order"
@@ -618,6 +753,7 @@ export const Constants = {
     Enums: {
       audience_mode: ["everyone", "selected"],
       invite_kind: ["invite", "reset"],
+      listen_end: ["finished", "skipped", "closed"],
       release_status: ["draft", "scheduled", "live"],
       release_type: ["single", "ep", "album"],
       shuffle_lock_mode: ["all_tracks", "in_order"],

@@ -92,6 +92,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signOut = useCallback(async () => {
+    // The music stops first, while the last listen can still be reported.
+    player.stop()
     // "local" logs out this device only. The default would log out every device.
     await supabase?.auth.signOut({ scope: 'local' })
   }, [])

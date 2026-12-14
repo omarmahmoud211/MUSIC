@@ -69,6 +69,21 @@ export interface Sound {
   addEventListener(type: string, listener: () => void): void
 }
 
+// What the player tells the counter of listens (see listens.ts): which pass
+// through which song is going on, and every move of the song's clock.
+export interface ListenHooks {
+  // A new pass through a song begins. Trying a song again after a dropped
+  // connection is the same pass.
+  begin(track: PlayerTrack): void
+  time(seconds: number, playing: boolean): void
+  // The place in the song jumped.
+  jumped(): void
+  paused(): void
+  // The song played to its end.
+  finished(): void
+  stop(): void
+}
+
 // Signed links to files (see src/lib/media.ts).
 export interface Links {
   // A link that is already at hand, without asking the server.
@@ -118,8 +133,8 @@ const RETRIES = 2
 
 const EMPTY: Pick<PlayerState, 'queue' | 'index' | 'order' | 'status' | 'message'> = { queue: [], index: -1, order: [], status: 'idle', message: null }
 
-export function createPlayer(parts: { sound: Sound; links: Links; random?: () => number }): Player {
-  const { sound, links } = parts
+export function createPlayer(parts: { sound: Sound; links: Links; random?: () => number; listens?: ListenHooks }): Player {
+  const { sound, links, listens } = parts
   const random = parts.random ?? Math.random
   const store = createStore<PlayerState>(() => ({ ...EMPTY, repeat: 'off', shuffle: false, jumps: 0 }))
   const get = store.getState
@@ -218,7 +233,10 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
 
   // A new song by the listener's choice: it gets its full number of tries.
   const choose = (index: number) => {
+    const track = get().queue[index]
+    if (!track) return
     retries = 0
+    listens?.begin(track)
     load(index)
   }
 
@@ -231,7 +249,12 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
     if (current() && wanted && !switching) set({ status: 'loading' })
   })
   sound.addEventListener('timeupdate', () => {
-    if (!switching && loaded) heard = sound.currentTime
+    if (switching || !loaded) return
+    heard = sound.currentTime
+    listens?.time(sound.currentTime, get().status === 'playing')
+  })
+  sound.addEventListener('seeking', () => {
+    listens?.jumped()
   })
   sound.addEventListener('seeked', () => {
     if (current()) set({ jumps: get().jumps + 1 })
@@ -242,18 +265,23 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
     // The listener, or the phone (a call, headphones pulled out).
     wanted = false
     set({ status: 'paused' })
+    listens?.paused()
   })
   sound.addEventListener('ended', () => {
     if (switching || !current()) return
-    const { order, index, repeat } = get()
+    listens?.finished()
+    const { queue, order, index, repeat } = get()
     const next = following(order, index, repeat, true)
-    if (next === null) {
+    const track = next === null ? null : queue[next]
+    if (next === null || !track) {
       // The end of the queue.
       wanted = false
       set({ status: 'paused' })
       return
     }
     retries = 0
+    // Also when it is the same song again (repeat): a replay is a new pass.
+    listens?.begin(track)
     load(next)
   })
   sound.addEventListener('error', () => {
@@ -281,7 +309,12 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
     }
     retries = 0
     if (!loaded || state.status === 'failed') load(state.index, state.status === 'failed' ? heard : 0)
-    else if (sound.ended) load(state.index)
+    else if (sound.ended) {
+      // The song had played to its end: this is a new pass through it.
+      const track = current()
+      if (track) listens?.begin(track)
+      load(state.index)
+    }
     else {
       wanted = true
       set({ status: 'loading', message: null })
@@ -328,6 +361,7 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
       const before = loaded && sound.currentTime > RESTART_AFTER_SECONDS ? null : preceding(order, index, repeat)
       if (before === null || before === index) {
         if (loaded) {
+          listens?.jumped()
           sound.currentTime = 0
           heard = 0
         }
@@ -340,6 +374,7 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
       if (!current() || !loaded) return
       const length = Number.isFinite(sound.duration) && sound.duration > 0 ? sound.duration : (current()?.durationMs ?? 0) / 1000
       const to = Math.min(Math.max(seconds, 0), Math.max(length - 0.25, 0))
+      listens?.jumped()
       sound.currentTime = to
       heard = to
     },
@@ -353,6 +388,7 @@ export function createPlayer(parts: { sound: Sound; links: Links; random?: () =>
       warmNext()
     },
     stop() {
+      listens?.stop()
       asked += 1
       wanted = false
       switching = false
