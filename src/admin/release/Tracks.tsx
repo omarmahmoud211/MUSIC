@@ -13,6 +13,7 @@ import { plural } from '../../lib/words.ts'
 import { card, Chip, Choice, Confirm, quietButton, SaveNote, StepLinks } from '../parts.tsx'
 import { CreditsEditor } from './Credits.tsx'
 import DropTimeBoxes, { type DropFields } from './DropTimeBoxes.tsx'
+import LyricCardsSwitch from './LyricCardsSwitch.tsx'
 import OlderMixes from './OlderMixes.tsx'
 import ShuffleLock from './ShuffleLock.tsx'
 import { useReorder, type Reorder } from './useReorder.ts'
@@ -243,6 +244,7 @@ export default function Tracks() {
       {release.type !== 'single' && <ShuffleLock />}
 
       <OlderMixes />
+      <LyricCardsSwitch />
 
       <StepLinks back={{ to: '..', label: 'Back' }} next={{ to: '../look', label: 'Next: Look' }} />
     </div>

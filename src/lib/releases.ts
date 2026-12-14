@@ -190,6 +190,14 @@ export async function saveShowVersions(id: string, on: boolean): Promise<Release
   return data
 }
 
+// Whether friends can make lyric cards from this release's songs.
+export async function saveLyricCards(id: string, on: boolean): Promise<Release> {
+  if (!supabase) throw new Error(NO_SERVER)
+  const { data, error } = await supabase.from('releases').update({ allow_lyric_cards: on }).eq('id', id).select().single()
+  if (error) throw explain(error, 'save the choice')
+  return data
+}
+
 // The line friends read on the countdown page. Empty takes it away.
 export async function saveTeaser(id: string, text: string): Promise<Release> {
   if (!supabase) throw new Error(NO_SERVER)

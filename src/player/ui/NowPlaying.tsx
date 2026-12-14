@@ -21,6 +21,8 @@ import { useLyrics } from './useLyrics.ts'
 import { PlayGlyph, PlayingBars, TitleLine } from './parts.tsx'
 import { ReactionMarks, ReactionRow } from './Reactions.tsx'
 import { useAuth } from '../../auth/AuthContext.ts'
+import LyricCard from '../../friends/LyricCard.tsx'
+import { knownRelease } from '../../lib/library.ts'
 import NoteToArtist from '../../friends/NoteToArtist.tsx'
 import SeekBar from './SeekBar.tsx'
 import { useReactions } from './useReactions.ts'
@@ -202,6 +204,9 @@ export default function NowPlaying({ onClose }: { onClose: () => void }) {
                 <ReactionMarks model={reactions} tall={Boolean(analysis?.peaks)} />
               </div>
               <ReactionRow model={reactions} />
+              {lyrics.length > 0 && knownRelease(track.releaseId)?.lyricCards && (
+                <LyricCard key={track.versionId} lines={lyrics.map((line) => line.text)} title={track.title} from={knownRelease(track.releaseId)?.title ?? ''} theme={knownRelease(track.releaseId)!.theme} />
+              )}
               {!isArtist && <NoteToArtist key={track.songId} songId={track.songId} title={track.title} />}
 
               <div className="flex items-center justify-between">

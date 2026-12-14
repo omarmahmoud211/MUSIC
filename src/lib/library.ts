@@ -24,9 +24,11 @@ export interface LibraryRelease {
   // The five colors of the cover, when it has one.
   palette: string[] | null
   tracks: number
+  // May friends make lyric cards from its songs?
+  lyricCards: boolean
 }
 
-const RELEASE_FIELDS = 'id, title, type, status, release_at, cover_path, palette, theme, release_tracks(count)'
+const RELEASE_FIELDS = 'id, title, type, status, release_at, cover_path, palette, theme, allow_lyric_cards, release_tracks(count)'
 
 interface ReleaseRow {
   id: string
@@ -36,6 +38,7 @@ interface ReleaseRow {
   cover_path: string | null
   palette: Release['palette']
   theme: Release['theme']
+  allow_lyric_cards: boolean
   release_tracks: { count: number }[]
 }
 
@@ -62,6 +65,7 @@ function toLibrary(row: ReleaseRow): LibraryRelease {
     theme: themeOf(row),
     palette: paletteOf(row),
     tracks: row.release_tracks[0]?.count ?? 0,
+    lyricCards: row.allow_lyric_cards,
   }
   known.set(release.id, release)
   return release
