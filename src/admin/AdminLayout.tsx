@@ -78,6 +78,17 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    to: '/admin/badges',
+    label: 'Badges',
+    // A medal on its ribbon.
+    icon: (
+      <Icon>
+        <circle cx="12" cy="14.5" r="5.5" />
+        <path d="M8.5 9.8 6 3.5h4.2l1.8 4 1.8-4H18l-2.5 6.3" />
+      </Icon>
+    ),
+  },
+  {
     to: '/admin/rules',
     label: 'Rules',
     // Three sliders.

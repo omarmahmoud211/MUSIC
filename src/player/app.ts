@@ -1,4 +1,5 @@
 import { useStore } from 'zustand'
+import { badgeWatch } from '../badges/watch.ts'
 import { unlocks } from '../extras/unlocks.ts'
 import type { Looks } from '../lib/extraView.ts'
 import type { LibraryRelease } from '../lib/library.ts'
@@ -40,11 +41,11 @@ const listens = createListens({
   volume: () => (sound.muted ? 0 : sound.volume),
   send: sendListen,
   // A full listen may be the one that opens shuffle, or an extra.
-  // The extras are asked for second: if the listen completed the release,
-  // that news is out first, and what it unlocked waits behind the credits
-  // and the ticket stub (see src/stage).
+  // or earns a badge. The extras and the badges are asked for second: if
+  // the listen completed the release, that news is out first, and the rest
+  // waits behind the credits and the ticket stub (see src/stage).
   onFull: (track) => {
-    void locks.refresh(track.releaseId).then(() => unlocks.refresh(track.releaseId))
+    void locks.refresh(track.releaseId).then(() => Promise.all([unlocks.refresh(track.releaseId), badgeWatch.refresh()]))
   },
 })
 

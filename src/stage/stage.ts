@@ -2,14 +2,15 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 
 // What plays over the app after a listen, one thing at a time and always in
 // this order: the end credits of a release that was just completed, the
-// ticket stub it earned, then whatever the listen unlocked.
+// ticket stub it earned, the badges it earned, then whatever the listen
+// unlocked.
 //
 // Each of these learns its news from the server at its own pace. So that a
 // quick answer does not overtake one that belongs before it, whoever is
 // still asking holds the stage: nothing starts while a hold is on. Nothing
 // here touches the server or the screen, so the checks can run it alone.
 
-export const STAGE_ORDER = ['credits', 'stub', 'unlock'] as const
+export const STAGE_ORDER = ['credits', 'stub', 'badge', 'unlock'] as const
 export type StageKind = (typeof STAGE_ORDER)[number]
 
 export interface StageItem {

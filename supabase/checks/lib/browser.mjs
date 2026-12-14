@@ -26,11 +26,12 @@ const BROWSERS = [
 // baseUrl is where the app lives, for example http://localhost:5173 or the
 // live site including its sub-path. Set SHOTS_DIR to keep screenshots.
 // What runs in every page unless a check asks for the overlays: a friend who
-// skips each release tour, each roll of end credits and each ticket stub the
-// moment it comes up. Without it every first open of a release, and every
-// completed one, would have its page covered.
+// skips each release tour, each roll of end credits, each ticket stub and
+// each badge pop the moment it comes up. Without it every first open of a
+// release, and every completed one, would have its page covered.
 const TOUR_AND_CREDITS = [['[data-tour]', '[data-tour-skip]'], ['[data-end-credits]', '[data-credits-close]']]
 const STUBS = [['[data-stub-reveal]', '[data-stub-close]']]
+const BADGES = [['[data-badge-reveal]', '[data-badge-close]']]
 const skipOverlays = (pairs) => `new MutationObserver(() => {
   for (const [overlay, button] of ${JSON.stringify(pairs)}) {
     const found = document.querySelector(overlay + ':not([data-check-skipped])')
@@ -44,8 +45,9 @@ const skipOverlays = (pairs) => `new MutationObserver(() => {
 }).observe(document, { childList: true, subtree: true })`
 
 // overlays: true leaves the release tour and the end credits alone (for the
-// check that looks at them). stubs: true leaves the ticket stub alone.
-export async function openBrowser(baseUrl, { width = 390, height = 844, mobile = true, overlays = false, stubs = false } = {}) {
+// check that looks at them). stubs: true leaves the ticket stub alone, and
+// badges: true the badge pop.
+export async function openBrowser(baseUrl, { width = 390, height = 844, mobile = true, overlays = false, stubs = false, badges = false } = {}) {
   const exe = [process.env.BROWSER_PATH, ...BROWSERS].find((path) => path && existsSync(path))
   if (!exe) throw new Error('No Edge or Chrome was found. Set BROWSER_PATH to the browser program.')
 
@@ -138,7 +140,7 @@ export async function openBrowser(baseUrl, { width = 390, height = 844, mobile =
 
   await send('Page.enable')
   await send('Runtime.enable')
-  const skipped = [...(overlays ? [] : TOUR_AND_CREDITS), ...(stubs ? [] : STUBS)]
+  const skipped = [...(overlays ? [] : TOUR_AND_CREDITS), ...(stubs ? [] : STUBS), ...(badges ? [] : BADGES)]
   if (skipped.length > 0) await send('Page.addScriptToEvaluateOnNewDocument', { source: skipOverlays(skipped) })
   const setSize = (nextWidth, nextHeight, nextMobile = false) =>
     send('Emulation.setDeviceMetricsOverride', {

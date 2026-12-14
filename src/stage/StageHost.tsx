@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useStore } from 'zustand'
 import { useAuth } from '../auth/AuthContext.ts'
+import BadgeReveal from '../badges/BadgeReveal.tsx'
+import { badgeWatch } from '../badges/watch.ts'
 import UnlockReveal from '../extras/UnlockReveal.tsx'
 import { unlocks } from '../extras/unlocks.ts'
+import { awardKey } from '../lib/badgeInfo.ts'
+import { loadBadges } from '../lib/badges.ts'
 import { loadReleaseView } from '../lib/library.ts'
 import { loadShelf } from '../lib/shelf.ts'
 import { newlyCompleted, rollsCredits } from '../lib/tourInfo.ts'
@@ -14,12 +18,13 @@ import { stage } from './app.ts'
 
 // Plays what a listen has earned, on whichever screen the listener is: the
 // end credits of a release the moment it is completed for the first time,
-// then its ticket stub, then what the listen unlocked. One at a time (see
-// stage.ts), never over the release tour, and not while the app is in a
-// pocket.
+// then its ticket stub, then the badges it earned, then what the listen
+// unlocked. One at a time (see stage.ts), never over the release tour, and
+// not while the app is in a pocket.
 //
-// The server says when a release is completed (see locks.ts) and what has
-// opened (see unlockStore.ts); this watches for that news.
+// The server says when a release is completed (see locks.ts), which badges
+// somebody has (see badgeWatch.ts) and what has opened (see unlockStore.ts);
+// this watches for that news.
 export default function StageHost() {
   const { state } = useAuth()
   // Nothing is ever locked for the admin and he completes nothing: the
@@ -53,6 +58,34 @@ export default function StageHost() {
     return unlocks.store.subscribe(offer)
   }, [person])
 
+  // Badges that were just earned, or given by hand.
+  useEffect(() => {
+    badgeWatch.setPerson(person)
+    let over = false
+    const offer = () => {
+      const { fresh } = badgeWatch.store.getState()
+      if (!fresh) return
+      // Held while the badges themselves are fetched, so that what the same
+      // listen unlocked does not come up first.
+      const letGo = stage.hold()
+      loadBadges()
+        .then(
+          (badges) => {
+            if (!over) stage.offer({ kind: 'badge', key: `badge:${fresh.map(awardKey).join(',')}`, awards: fresh, badges })
+          },
+          // Not now: they are announced at the next look.
+          () => badgeWatch.drop(),
+        )
+        .finally(letGo)
+    }
+    const unsubscribe = badgeWatch.store.subscribe(offer)
+    void badgeWatch.refresh()
+    return () => {
+      over = true
+      unsubscribe()
+    }
+  }, [person])
+
   // A release that was just completed.
   useEffect(() => {
     let over = false
@@ -60,11 +93,11 @@ export default function StageHost() {
     newlyCompleted(before, locks.store.getState())
 
     const prepare = async (releaseId: string) => {
-      // Held until both are known, so that what the same listen unlocked
+      // Held until all of it is known, so that what the same listen unlocked
       // does not come up first.
       const letGo = stage.hold()
       try {
-        const [view, stubs] = await Promise.all([loadReleaseView(releaseId, false).catch(() => null), person ? loadShelf(person, false).catch(() => []) : []])
+        const [view, stubs] = await Promise.all([loadReleaseView(releaseId, false).catch(() => null), person ? loadShelf(person, false).catch(() => []) : [], badgeWatch.refresh()])
         if (over) return
         if (view) {
           const songLines = view.songCredits.reduce((sum, song) => sum + song.credits.length, 0)
@@ -85,17 +118,31 @@ export default function StageHost() {
     }
   }, [person])
 
-  // From the moment a reveal is on screen this device remembers it.
-  const unlocking = current?.kind === 'unlock'
+  // From the moment a reveal or a pop is on screen this device remembers it.
+  const showing = current?.kind
   useEffect(() => {
-    if (unlocking) unlocks.shown()
-  }, [unlocking, current])
+    if (showing === 'unlock') unlocks.shown()
+    if (showing === 'badge') badgeWatch.shown()
+  }, [showing, current])
 
   if (!current) return null
   if (current.kind === 'credits') {
     return <EndCredits key={current.key} release={current.view.release} credits={current.view.credits} songCredits={current.view.songCredits} onClose={() => stage.done()} />
   }
   if (current.kind === 'stub') return <StubReveal key={current.key} stub={current.stub} name={friend?.display_name ?? ''} onClose={() => stage.done()} />
+  if (current.kind === 'badge') {
+    return (
+      <BadgeReveal
+        key={current.key}
+        awards={current.awards}
+        badges={current.badges}
+        onClose={() => {
+          stage.done()
+          badgeWatch.close()
+        }}
+      />
+    )
+  }
   return (
     <UnlockReveal
       key={current.key}

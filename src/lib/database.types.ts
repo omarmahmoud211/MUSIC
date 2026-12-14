@@ -14,6 +14,37 @@ export type Database = {
   }
   public: {
     Tables: {
+      badges: {
+        Row: {
+          created_at: string
+          description: string
+          icon: string
+          id: string
+          is_custom: boolean
+          key: string | null
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          description?: string
+          icon?: string
+          id?: string
+          is_custom?: boolean
+          key?: string | null
+          name: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          icon?: string
+          id?: string
+          is_custom?: boolean
+          key?: string | null
+          name?: string
+        }
+        Relationships: []
+      }
       credits: {
         Row: {
           id: string
@@ -708,6 +739,50 @@ export type Database = {
           },
           {
             foreignKeyName: "tour_views_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_badges: {
+        Row: {
+          awarded_at: string
+          badge_id: string
+          release_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          awarded_at?: string
+          badge_id: string
+          release_id?: string | null
+          user_id: string
+        }
+        Update: {
+          awarded_at?: string
+          badge_id?: string
+          release_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_badges_badge_id_fkey"
+            columns: ["badge_id"]
+            isOneToOne: false
+            referencedRelation: "badges"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "user_badges_release_id_fkey"
+            columns: ["release_id"]
+            isOneToOne: false
+            referencedRelation: "releases"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "user_badges_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"

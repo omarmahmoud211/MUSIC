@@ -2052,6 +2052,192 @@ from (values
 
 
 -- ---------------------------------------------------------------------------
+-- 3q. Badges (step 4.4)
+-- ---------------------------------------------------------------------------
+-- Three more releases, out for everyone:
+--   b000-...91  an EP of three tracks (songs 91, 92, 93), out for two hours
+--   b000-...92  an EP of two tracks (songs 94, 95), out for three days
+--   b000-...93  a single (song 96), out for three days
+-- The Day One window is a day.
+update public.settings set day_one_hours = 24 where id = 1;
+insert into public.releases (id, title, type, status, release_at, audience_mode) values
+  ('00000000-0000-4000-b000-000000000091', 'Badges new', 'ep', 'live', now() - interval '2 hours', 'everyone'),
+  ('00000000-0000-4000-b000-000000000092', 'Badges old', 'ep', 'live', now() - interval '3 days', 'everyone'),
+  ('00000000-0000-4000-b000-000000000093', 'Badges single', 'single', 'live', now() - interval '3 days', 'everyone');
+insert into public.songs (id, title)
+select ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'Song ' || n from generate_series(91, 96) as n;
+insert into public.song_versions (id, song_id, label, audio_path, duration_ms)
+select ('00000000-0000-4000-d000-0000000000' || n)::uuid, ('00000000-0000-4000-c000-0000000000' || n)::uuid, 'First',
+  'songs/00000000-0000-4000-c000-0000000000' || n || '/00000000-0000-4000-d000-0000000000' || n || '/audio.mp3', 180000
+from generate_series(91, 96) as n;
+update public.songs set current_version_id = replace(id::text, '-c000-', '-d000-')::uuid where id::text like '00000000-0000-4000-c000-00000000009%';
+insert into public.release_tracks (release_id, song_id, position) values
+  ('00000000-0000-4000-b000-000000000091', '00000000-0000-4000-c000-000000000091', 1),
+  ('00000000-0000-4000-b000-000000000091', '00000000-0000-4000-c000-000000000092', 2),
+  ('00000000-0000-4000-b000-000000000091', '00000000-0000-4000-c000-000000000093', 3),
+  ('00000000-0000-4000-b000-000000000092', '00000000-0000-4000-c000-000000000094', 1),
+  ('00000000-0000-4000-b000-000000000092', '00000000-0000-4000-c000-000000000095', 2),
+  ('00000000-0000-4000-b000-000000000093', '00000000-0000-4000-c000-000000000096', 1);
+
+-- The badges of a person among these three releases: which badge, for which release.
+create function pg_temp.medals(p_person integer)
+returns text
+language sql
+as $f$
+  select format(
+    $q$select coalesce(string_agg(b.key || ' ' || right(u.release_id::text, 2), ', ' order by b.key, u.release_id), 'none')
+       from public.user_badges u join public.badges b on b.id = u.badge_id
+       where u.user_id = %L and u.release_id::text like '00000000-0000-4000-b000-00000000009%%'$q$,
+    '00000000-0000-4000-a000-' || lpad(p_person::text, 12, '0')
+  );
+$f$;
+
+-- A song that was skipped a few seconds in.
+create function pg_temp.skipped_listen(p_session integer, p_person integer, p_song integer, p_release integer, p_minutes_ago integer)
+returns void
+language sql
+as $f$
+  insert into public.listen_sessions (id, user_id, song_id, version_id, release_id, started_at, heard_ms, buckets, exit_ms, end_reason, is_play, is_full)
+  values (
+    ('00000000-0000-4000-f000-' || lpad(p_session::text, 12, '0'))::uuid,
+    ('00000000-0000-4000-a000-' || lpad(p_person::text, 12, '0'))::uuid,
+    ('00000000-0000-4000-c000-' || lpad(p_song::text, 12, '0'))::uuid,
+    ('00000000-0000-4000-d000-' || lpad(p_song::text, 12, '0'))::uuid,
+    ('00000000-0000-4000-b000-' || lpad(p_release::text, 12, '0'))::uuid,
+    now() - p_minutes_ago * interval '1 minute', 4000, array_fill(0::smallint, array[100]), 4000, 'skipped', false, false
+  );
+$f$;
+
+select pg_temp.check_as(c.n, c.uid, c.s, c.expected)
+from (values
+  ('there are three automatic badges, which every member reads', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$select string_agg(key, ',' order by key) from public.badges where not is_custom$$, 'day_one,first_listener,front_to_back'),
+  ('an account without a profile reads no badges', '00000000-0000-4000-a000-000000000004'::uuid, $$select count(*) from public.badges$$, '0'),
+  ('a visitor is refused the badges', null::uuid, $$select count(*) from public.badges$$, 'ERROR 42501'),
+  ('a visitor is refused the awards', null::uuid, $$select count(*) from public.user_badges$$, 'ERROR 42501'),
+  ('nobody has a badge before finishing', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.medals(2), 'none')
+) as c (n, uid, s, expected);
+
+-- Friend one hears the new EP from front to back, two hours after it came out.
+select pg_temp.full_listen(111, 2, 91, 91, 50);
+select pg_temp.full_listen(112, 2, 92, 91, 45);
+select pg_temp.check_as('no badge before the release is completed', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.medals(2), 'none');
+select pg_temp.full_listen(113, 2, 93, 91, 40);
+
+-- Friend two hears it out of order, then with a skip in the middle, then properly.
+select pg_temp.full_listen(114, 3, 93, 91, 39);
+select pg_temp.full_listen(115, 3, 91, 91, 38);
+select pg_temp.full_listen(116, 3, 92, 91, 37);
+select pg_temp.check_as(c.n, c.uid, c.s, c.expected)
+from (values
+  ('the first to finish, in order, within the window gets all three', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.medals(2), 'day_one 91, first_listener 91, front_to_back 91'),
+  ('the second, out of order, gets Day One only', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.medals(3), 'day_one 91')
+) as c (n, uid, s, expected);
+
+select pg_temp.full_listen(117, 3, 91, 91, 30);
+select pg_temp.skipped_listen(118, 3, 92, 91, 29);
+select pg_temp.full_listen(119, 3, 92, 91, 28);
+select pg_temp.full_listen(120, 3, 93, 91, 27);
+select pg_temp.check_as('a pass in order with a skip in it is not front to back', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.medals(3), 'day_one 91');
+select pg_temp.full_listen(121, 3, 91, 91, 20);
+select pg_temp.full_listen(122, 3, 92, 91, 19);
+select pg_temp.check_as('nor is a pass that is not finished', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.medals(3), 'day_one 91');
+select pg_temp.full_listen(123, 3, 93, 91, 18);
+select pg_temp.check_as('a later clean pass earns Front to Back', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.medals(3), 'day_one 91, front_to_back 91');
+
+-- The old EP: no Day One any more. Friend two takes two days over it.
+select pg_temp.full_listen(124, 2, 94, 92, 15);
+select pg_temp.full_listen(125, 2, 95, 92, 14);
+select pg_temp.full_listen(126, 3, 94, 92, 2880);
+select pg_temp.full_listen(127, 3, 95, 92, 13);
+-- The single.
+select pg_temp.full_listen(128, 2, 96, 93, 12);
+-- The admin listens too.
+select pg_temp.full_listen(129, 1, 94, 92, 11);
+select pg_temp.full_listen(130, 1, 95, 92, 10);
+
+select pg_temp.check_as(c.n, c.uid, c.s, c.expected)
+from (values
+  ('after the window there is no Day One; a single is never front to back', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.medals(2),
+   'day_one 91, first_listener 91, first_listener 92, first_listener 93, front_to_back 91, front_to_back 92'),
+  ('a pass that took more than a day is not front to back', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.medals(3), 'day_one 91, front_to_back 91'),
+  ('the admin earns no badges', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.medals(1), 'none'),
+  ('friends see each other''s badges', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.medals(2),
+   'day_one 91, first_listener 91, first_listener 92, first_listener 93, front_to_back 91, front_to_back 92'),
+  ('the admin sees them', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.medals(3), 'day_one 91, front_to_back 91'),
+  ('an account without a profile sees none', '00000000-0000-4000-a000-000000000004'::uuid, pg_temp.medals(2), 'none')
+) as c (n, uid, s, expected);
+
+-- What nobody may write from the app, and what only the admin may.
+select pg_temp.check_as(c.n, c.uid, c.s, c.expected)
+from (values
+  ('a friend cannot make a badge', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (insert into public.badges (name, icon) values ('Mine', '⭐') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('a friend cannot change a badge', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (update public.badges set name = 'Mine' returning 1) select count(*) from x$$, '0'),
+  ('a friend cannot delete a badge', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (delete from public.badges returning 1) select count(*) from x$$, '0'),
+  ('a friend cannot give themselves a badge', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$with x as (insert into public.user_badges (user_id, badge_id, release_id) select '00000000-0000-4000-a000-000000000003', id, '00000000-0000-4000-b000-000000000091' from public.badges where key = 'first_listener' returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('a friend cannot take a badge away', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$with x as (delete from public.user_badges returning 1) select count(*) from x$$, '0'),
+  ('a friend cannot change an award', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (update public.user_badges set awarded_at = now() returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('the admin cannot change an automatic badge', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.badges set name = 'Mine' where not is_custom returning 1) select count(*) from x$$, '0'),
+  ('the admin cannot delete an automatic badge', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (delete from public.badges where not is_custom returning 1) select count(*) from x$$, '0'),
+  ('the admin cannot hand out an automatic badge', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.user_badges (user_id, badge_id) select '00000000-0000-4000-a000-000000000003', id from public.badges where key = 'first_listener' returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('the admin cannot take an automatic badge back', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (delete from public.user_badges u using public.badges b where b.id = u.badge_id and not b.is_custom returning 1) select count(*) from x$$, '0'),
+  ('the admin makes a custom badge', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.badges (id, name, description, icon) values ('00000000-0000-4000-9000-000000000001', 'Roadie', 'Carried the amp.', '🎸') returning 1) select count(*) from x$$, '1'),
+  ('and changes it', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.badges set name = 'Head roadie' where id = '00000000-0000-4000-9000-000000000001' returning 1) select count(*) from x$$, '1'),
+  ('a badge needs a name', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (update public.badges set name = '  ' where id = '00000000-0000-4000-9000-000000000001' returning 1) select count(*) from x$$, 'ERROR 23514'),
+  ('the admin gives it to a friend', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.user_badges (user_id, badge_id) values ('00000000-0000-4000-a000-000000000002', '00000000-0000-4000-9000-000000000001') returning 1) select count(*) from x$$, '1'),
+  ('but not twice', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.user_badges (user_id, badge_id) values ('00000000-0000-4000-a000-000000000002', '00000000-0000-4000-9000-000000000001') returning 1) select count(*) from x$$, 'ERROR 23505'),
+  ('not to himself', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.user_badges (user_id, badge_id) values ('00000000-0000-4000-a000-000000000001', '00000000-0000-4000-9000-000000000001') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('and not for a release', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.user_badges (user_id, badge_id, release_id) values ('00000000-0000-4000-a000-000000000003', '00000000-0000-4000-9000-000000000001', '00000000-0000-4000-b000-000000000091') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('the other friend sees the custom badge on the friend who has it', '00000000-0000-4000-a000-000000000003'::uuid,
+   $$select count(*) from public.user_badges where badge_id = '00000000-0000-4000-9000-000000000001' and user_id = '00000000-0000-4000-a000-000000000002'$$, '1'),
+  ('the friend who has it cannot hand it on', '00000000-0000-4000-a000-000000000002'::uuid,
+   $$with x as (insert into public.user_badges (user_id, badge_id) values ('00000000-0000-4000-a000-000000000003', '00000000-0000-4000-9000-000000000001') returning 1) select count(*) from x$$, 'ERROR 42501'),
+  ('the admin takes it back', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (delete from public.user_badges where badge_id = '00000000-0000-4000-9000-000000000001' returning 1) select count(*) from x$$, '1'),
+  ('and gives it again', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (insert into public.user_badges (user_id, badge_id) values ('00000000-0000-4000-a000-000000000002', '00000000-0000-4000-9000-000000000001') returning 1) select count(*) from x$$, '1'),
+  ('deleting a custom badge takes it off everyone', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$with x as (delete from public.badges where id = '00000000-0000-4000-9000-000000000001' returning 1) select (select count(*) from x) || ' badge, ' || (select count(*) from public.user_badges where badge_id = '00000000-0000-4000-9000-000000000001') || ' awards seen before'$$, '1 badge, 1 awards seen before'),
+  ('and afterwards nobody has it', '00000000-0000-4000-a000-000000000001'::uuid,
+   $$select count(*) from public.user_badges where badge_id = '00000000-0000-4000-9000-000000000001'$$, '0')
+) as c (n, uid, s, expected);
+
+-- A release that is out for one friend only keeps its badges from the other.
+update public.releases set audience_mode = 'selected' where id = '00000000-0000-4000-b000-000000000092';
+insert into public.release_audience (release_id, user_id) values
+  ('00000000-0000-4000-b000-000000000092', '00000000-0000-4000-a000-000000000002');
+select pg_temp.check_as(c.n, c.uid, c.s, c.expected)
+from (values
+  ('a badge earned for a release is hidden from a friend the release is not out for', '00000000-0000-4000-a000-000000000003'::uuid, pg_temp.medals(2),
+   'day_one 91, first_listener 91, first_listener 93, front_to_back 91'),
+  ('the friend it is out for still has them all', '00000000-0000-4000-a000-000000000002'::uuid, pg_temp.medals(2),
+   'day_one 91, first_listener 91, first_listener 92, first_listener 93, front_to_back 91, front_to_back 92')
+) as c (n, uid, s, expected);
+
+-- The three releases and their songs go again (their badges go with them).
+delete from public.songs where id::text like '00000000-0000-4000-c000-00000000009%';
+delete from public.releases where id::text like '00000000-0000-4000-b000-00000000009%';
+select pg_temp.check_as('the badges of a deleted release are gone', '00000000-0000-4000-a000-000000000001'::uuid, pg_temp.medals(2), 'none');
+
+
+-- ---------------------------------------------------------------------------
 -- 4. Changes over time (made as the database owner, then seen by friend two)
 -- ---------------------------------------------------------------------------
 

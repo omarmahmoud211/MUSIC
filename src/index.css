@@ -1030,3 +1030,128 @@ svg.lock-rattle {
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Badges
+   --------------------------------------------------------------------------- */
+
+/* A medal: a ring of metal in the accent color round a dark face with the
+   badge's emoji on it. */
+.medal {
+  --size: 4.25rem;
+  position: relative;
+  display: inline-flex;
+  height: var(--size);
+  width: var(--size);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: conic-gradient(
+    from 215deg,
+    color-mix(in oklab, var(--accent) 55%, white),
+    color-mix(in oklab, var(--accent) 62%, black) 20%,
+    color-mix(in oklab, var(--accent) 70%, white) 42%,
+    color-mix(in oklab, var(--accent) 55%, black) 68%,
+    color-mix(in oklab, var(--accent) 90%, white) 86%,
+    color-mix(in oklab, var(--accent) 55%, white)
+  );
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.65),
+    inset 0 -1px 0 rgb(0 0 0 / 0.35),
+    0 10px 20px -10px var(--accent);
+}
+.medal-sm {
+  --size: 2.75rem;
+}
+.medal-lg {
+  --size: 8.5rem;
+}
+.medal-face {
+  display: flex;
+  height: 80%;
+  width: 80%;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: radial-gradient(120% 120% at 50% 0%, color-mix(in oklab, var(--ink) 20%, var(--surface)), var(--page-deep) 85%);
+  box-shadow:
+    inset 0 2px 6px rgb(0 0 0 / 0.6),
+    0 1px 0 rgb(255 255 255 / 0.3);
+  font-size: calc(var(--size) * 0.42);
+  line-height: 1;
+}
+
+/* The badge pop: the medal jumps out of nothing, a ring of rays in the
+   accent color bursts from behind it, then the words come up. Several
+   medals pop one after the other (--order). */
+@keyframes medal-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-25deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.18) rotate(6deg);
+  }
+  75% {
+    transform: scale(0.94) rotate(-2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+@keyframes medal-burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+}
+.medal-pop {
+  display: inline-flex;
+  animation: medal-pop 620ms cubic-bezier(0.2, 0.9, 0.3, 1.2) calc(200ms + var(--order, 0) * 450ms) both;
+}
+.medal-burst {
+  position: absolute;
+  inset: -12%;
+  border-radius: 999px;
+  background: repeating-conic-gradient(from 0deg, var(--accent) 0deg 5deg, transparent 5deg 22.5deg);
+  -webkit-mask: radial-gradient(circle, transparent 46%, #000 48%, #000 62%, transparent 70%);
+  mask: radial-gradient(circle, transparent 46%, #000 48%, #000 62%, transparent 70%);
+  opacity: 0;
+  animation: medal-burst 700ms cubic-bezier(0.1, 0.7, 0.3, 1) calc(380ms + var(--order, 0) * 450ms) both;
+}
+@keyframes medal-words {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.medal-words {
+  animation: medal-words 420ms ease calc(520ms + var(--order, 0) * 450ms) both;
+}
+.medal-late {
+  animation: fade-in 400ms ease calc(700ms + var(--order, 0) * 450ms) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .medal-pop,
+  .medal-words,
+  .medal-late {
+    animation: none;
+  }
+  .medal-burst {
+    display: none;
+  }
+}

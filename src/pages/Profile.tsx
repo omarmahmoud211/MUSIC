@@ -1,26 +1,31 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth } from '../auth/AuthContext.ts'
+import ProfileBadges from '../badges/ProfileBadges.tsx'
 import Avatar from '../components/Avatar.tsx'
 import Dialog from '../components/Dialog.tsx'
 import ProfileForm from '../components/ProfileForm.tsx'
 import Shell from '../components/Shell.tsx'
 import { useMediaLinks } from '../components/useMediaLinks.ts'
+import { medalsOf, type Medal } from '../lib/badgeInfo.ts'
+import { loadAwards, loadBadges } from '../lib/badges.ts'
 import { messageOf } from '../lib/errors.ts'
+import { knownRelease } from '../lib/library.ts'
 import { loadPeople, loadShelf, type Person } from '../lib/shelf.ts'
 import { emptyShelf, shelfCount, type Stub } from '../lib/stubInfo.ts'
 import StubCard from '../stubs/StubCard.tsx'
 
-// A profile: who somebody is and the ticket stubs they have collected, one
-// for each release they completed. /profile is your own; /friend/{username}
-// is a friend's. Friends see each other's shelves, but only the stubs of
-// releases that are out for them too (the database sees to that).
+// A profile: who somebody is, the badges they have and the ticket stubs they
+// have collected, one for each release they completed. /profile is your own;
+// /friend/{username} is a friend's. Friends see each other's badges and
+// shelves, but only what belongs to releases that are out for them too (the
+// database sees to that).
 export default function Profile() {
   const { username } = useParams()
   const { state, reloadProfile } = useAuth()
   const me = state.status === 'signed-in' ? state.profile : null
   const [people, setPeople] = useState<Person[] | null>(null)
-  const [shelf, setShelf] = useState<{ of: string; stubs: Stub[] } | null>(null)
+  const [shelf, setShelf] = useState<{ of: string; stubs: Stub[]; medals: Medal[] } | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   // The stub that lies number side up, if any.
@@ -57,9 +62,9 @@ export default function Profile() {
   useEffect(() => {
     if (!whoId) return
     let cancelled = false
-    loadShelf(whoId, asAdmin).then(
-      (stubs) => {
-        if (!cancelled) setShelf({ of: whoId, stubs })
+    Promise.all([loadShelf(whoId, asAdmin), loadAwards(whoId), loadBadges()]).then(
+      ([stubs, awards, badges]) => {
+        if (!cancelled) setShelf({ of: whoId, stubs, medals: medalsOf(awards, badges) })
       },
       (error: unknown) => {
         if (!cancelled) setProblem(messageOf(error))
@@ -71,6 +76,7 @@ export default function Profile() {
   }, [whoId, asAdmin])
 
   const stubs = shelf && shelf.of === whoId ? shelf.stubs : null
+  const medals = shelf && shelf.of === whoId ? shelf.medals : null
   const links = useMediaLinks(stubs?.map((stub) => stub.coverPath) ?? [])
   const others = people?.filter((person) => person.id !== whoId) ?? null
 
@@ -93,7 +99,7 @@ export default function Profile() {
 
         {who && (
           <>
-            <header data-profile={who.username} className="rise flex flex-col gap-5">
+            <header data-profile={who.username} className="fade-in flex flex-col gap-5">
               <div className="flex items-center gap-4">
                 <Avatar emoji={who.emoji} color={who.color} size="lg" />
                 <div className="min-w-0">
@@ -112,6 +118,9 @@ export default function Profile() {
                 </button>
               )}
             </header>
+
+            {/* The artist earns no badges, so his own empty row says nothing. */}
+            {medals && <ProfileBadges medals={medals} mine={mine && !who.admin} titleOf={(releaseId) => knownRelease(releaseId)?.title ?? null} />}
 
             <section aria-labelledby="shelf-heading" data-shelf={stubs ? stubs.length : 'loading'} className="flex flex-col gap-5">
               <div className="flex items-baseline justify-between gap-4">

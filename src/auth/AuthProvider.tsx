@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { badgeWatch } from '../badges/watch.ts'
 import { unlocks } from '../extras/unlocks.ts'
 import { usernameToEmail } from '../lib/auth.ts'
 import { forgetAnalyses } from '../lib/analysisStore.ts'
@@ -51,6 +52,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       locks.clear()
       unlocks.clear()
       stage.clear()
+      badgeWatch.clear()
     }
   }, [userId])
 
